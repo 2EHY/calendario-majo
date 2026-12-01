@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Un corazón hecho de palabras</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#h{position:fixed;bottom:4px;left:0;right:0;text-align:center;font:11px monospace;color:#444}
+</style></head><body>
+<canvas id="c" width="900" height="1600"></canvas>
+<div id="h">Espacio o doble toque: reiniciar · P: pausa</div>
+<script>
+const W=900,H=1600,PI=Math.PI,TAU=PI*2,CX=450,CY=760,SCALE=25.5;
+const OUTLINE=[[255,49,89],[255,89,137],[255,129,173],[255,226,237]];
+const FILLC=[[192,21,63],[238,37,82],[255,59,112],[255,105,153],[255,166,197]];
+const FILL_MARKS=[..."TEQUIERO","♥",".","+","*","·","amor","vida"];
+const MESSAGE="Este es un corazón y late por ti",T_MESSAGE=.35,T_HEARTBEAT=10.8;
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const ss=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+function rng(seed){let a=seed>>>0;const f=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  return{f,u:(x,y)=>x+(y-x)*f(),ch:a=>a[Math.floor(f()*a.length)],g:(m,s)=>m+s*Math.sqrt(-2*Math.log(1-f()))*Math.cos(TAU*f())}}
+
+/* 1) la fórmula del corazón */
+const heart=t=>[16*Math.pow(Math.sin(t),3),13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t)];
+const toScreen=(x,y)=>[CX+x*SCALE,CY-y*SCALE];
+
+/* 2) cada letra: a dónde va, de dónde sale y cuándo llega */
+const palette=new Map(),wordIds=new Map();
+const P=[],r=rng(2026);
+function add([tx,ty],word,color,size,arrive){
+  const ck=color.join(",");if(!palette.has(ck))palette.set(ck,palette.size);if(!wordIds.has(word))wordIds.set(word,wordIds.size);
+  const dur=r.u(1,2.3);
+  P.push({x:tx,y:ty,word,color,size,base:((palette.get(ck)*16+wordIds.get(word))*24+size)*8,dur,start:Math.max(.55,arrive-dur),
+    sx:r.u(15,W-15),sy:r.u(15,H-15),swirl:r.u(-.24,.24),ph:r.u(0,TAU),tw:r.u(.7,2.4)});
+}
+// contorno: se dibuja desde la hendidura hasta la punta
+for(let i=0;i<310;i++){const[x,y]=heart(TAU*i/310);
+  add(toScreen(x,y),r.ch(["♥","*","+","amor","vida"]),r.ch(OUTLINE),r.ch([11,12,13,15,17]),.8+4.2*i/310)}
+// relleno: 3000 letras que llegan en oleadas
+for(let i=0;i<3000;i++){const[x,y]=heart(r.u(0,TAU)),rad=Math.sqrt(r.f())*r.u(.12,.92);
+  add(toScreen(x*rad,y*rad),r.ch(FILL_MARKS),r.ch(FILLC),r.ch([9,10,11,12,13,14,16]),3.8+6.2*(i/3000)+r.u(0,.35))}
+// brillo en el centro
+for(let i=0;i<95;i++)add(toScreen(r.g(0,4.4),r.u(-3.5,7)),r.ch(["♥","+","*","amor"]),r.ch([[255,180,205],[255,223,237],[255,247,250]]),r.ch([12,13,14,16]),8.5+i*.025);
+
+/* letras ya dibujadas (sprites) */
+const cache=new Map();
+function sprite(key,p,level){
+  const f=`bold ${p.size}px "DejaVu Sans Mono",Consolas,Menlo,"Courier New",monospace`;
+  const s=document.createElement("canvas"),x=s.getContext("2d");x.font=f;
+  s.width=Math.ceil(x.measureText(p.word).width)+4;s.height=p.size+6;
+  x.font=f;x.textAlign="center";x.textBaseline="middle";
+  const b=.35+.65*level/7;
+  x.fillStyle=`rgba(${p.color.map(c=>Math.round(c*b))},${(112+level*20)/255})`;
+  x.fillText(p.word,s.width/2,s.height/2+1);cache.set(key,s);return s;
+}
+const dr=rng(86),dust=Array.from({length:145},()=>[dr.u(0,W),dr.u(0,H),dr.u(.5,1.8),dr.u(0,TAU),dr.u(.4,1.8)]);
+const sm=document.createElement("canvas");sm.width=Math.floor(W/7);sm.height=Math.floor(H/7);const smx=sm.getContext("2d");
+
+function render(T){
+  ctx.globalAlpha=1;ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+  const vis=ss(T/2);
+  for(const[x,y,rad,ph,sp]of dust){
+    const fl=vis*(.2+.8*(.5+.5*Math.sin(T*sp+ph))),bob=Math.sin(T*sp+ph)*7;
+    ctx.fillStyle=`rgb(${[115,54,74].map(c=>Math.round(c*fl))})`;ctx.beginPath();ctx.arc(x,y+bob,Math.max(1,Math.round(rad)),0,TAU);ctx.fill();
+  }
+  // latido: dos golpes por cada vuelta, después de que el corazón está completo
+  const ht=Math.max(0,T-T_HEARTBEAT),beat=(ht*1.05)%1,
+    pulse=1+(.095*Math.exp(-(((beat-.08)/.055)**2))+.06*Math.exp(-(((beat-.23)/.075)**2)))*ss(ht/1.2);
+  let budget=300;
+  for(const p of P){
+    if(T<p.start)continue;
+    const fl=ss((T-p.start)/p.dur),dx=p.x-p.sx,dy=p.y-p.sy,sw=p.swirl*Math.sin(PI*fl);
+    let px=p.sx+dx*fl-dy*sw,py=p.sy+dy*fl+dx*sw;
+    if(fl>=1){px=CX+(px-CX)*pulse;py=CY+(py-CY)*pulse}
+    const level=clamp(Math.round((3+3.8*(.76+.24*Math.sin(T*p.tw+p.ph)))*ss((T-p.start)/.7)),0,7);
+    if(level<1)continue;
+    const key=p.base+level;let s=cache.get(key);
+    if(!s){if(budget--<=0)continue;s=sprite(key,p,level)}
+    ctx.drawImage(s,Math.round(px-s.width/2),Math.round(py-s.height/2));
+  }
+  // resplandor
+  smx.drawImage(cv,0,0,sm.width,sm.height);
+  ctx.globalCompositeOperation="lighter";ctx.globalAlpha=.29;ctx.drawImage(sm,0,0,W,H);
+  ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
+  // mensaje
+  const a=ss((T-T_MESSAGE)/1.15);
+  if(a>0){ctx.globalAlpha=a;ctx.fillStyle="rgb(255,216,231)";ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font='italic bold 31px Georgia,Palatino,serif';ctx.fillText(MESSAGE,CX,112);ctx.globalAlpha=1}
+}
+
+/* ciclo principal */
+let T=0,paused=false,last=performance.now();
+function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;if(!paused)T+=dt;render(T);requestAnimationFrame(loop)}
+function fit(){const k=Math.min(innerWidth/W,innerHeight/H);cv.style.width=W*k+"px";cv.style.height=H*k+"px"}
+addEventListener("resize",fit);fit();
+addEventListener("keydown",e=>{if(e.code=="Space"){e.preventDefault();T=0}else if(e.key=="p"||e.key=="P")paused=!paused});
+let lt=0;cv.addEventListener("pointerdown",()=>{const n=Date.now();if(n-lt<350)T=0;lt=n});
+requestAnimationFrame(loop);
+</script></body></html>

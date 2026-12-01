@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rosa en código</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#h{position:fixed;bottom:6px;left:0;right:0;text-align:center;font:11px monospace;color:#555}
+</style></head><body>
+<canvas id="c" width="1000" height="800"></canvas>
+<div id="h">Espacio: reiniciar · P: pausa · R: nueva rosa</div>
+<script>
+const VW=1000,VH=800,DENS=.85,GLOW=1,PI=Math.PI,TAU=PI*2;
+const MSG=["Flor bella del campo, hermosa y divina,","eres tú, mi Wiki, mi Victoria, la flor que ilumina mis días. ❤️"];
+const WORDS=["love","bloom()","import love","dream()","grow()","while True:","hope","life","beautiful","create()"];
+const SYMS=["*","+",".","♥"],STEMS=["|","(",")"];
+const TOK=[...WORDS,...SYMS,...STEMS];
+const WID=WORDS.map((_,i)=>i),LONG=WID.filter(i=>TOK[i].length>8),SHORT=WID.filter(i=>TOK[i].length<=8);
+const SYMID=SYMS.map((_,i)=>WORDS.length+i),STEMID=STEMS.map((_,i)=>WORDS.length+SYMS.length+i);
+const PB=[[225,25,55],[255,60,150],[255,170,205],[255,205,100],[30,200,120]];
+const SPARK=[255,232,240];
+const P_OUT=0,P_MID=1,P_INN=2,P_CEN=3,P_GRN=4;
+const T_STEM=[.8,4.8],T_LEAF=[3.5,8],T_SEPAL=[5,7],T_OUTER=[6.5,11],T_INNER=[9.5,14.5],T_CENTER=[13,16];
+const OPEN_START=16.5,OPEN_DUR=7,HX=500,HY=265,UNIT=175,BASE_Y=715,BOW=34,SWAY=5,TC=.45,TO=.85;
+const SIZES=[8,9,10,11,13,15,17,19],NLV=8,STEP=15,AZ=6,NA=13;
+const LA0C=[.70,.60,.48,.36,.26,1.75],LA0O=[1.30,1.05,.80,.55,.30,2.45];
+const LCC=[-1.30,-1.15,-.95,-.75,-.55,-.25],LCO=[.50,.40,.25,.10,0,.45];
+const LLEN=[1,.86,.70,.54,.40,.46],LW=[.66,.54,.44,.35,.27,.13];
+const LR0=[.30,.24,.18,.13,.08,.16],LR0C=[.20,.16,.12,.09,.06,.12],LZ0=[0,0,0,0,0,-.08];
+const LDELAY=[0,1.5,3,4.5,6,0],LC=[5,5,4,4,3,5],LPH=[0,.63,.30,1.05,.50,.31];
+const LG=[[15,10],[12,9],[10,8],[8,7],[7,5],[6,4]],LE=[26,24,20,16,12,8];
+const LPAL=[P_OUT,P_MID,P_MID,P_INN,P_INN,P_GRN];
+const TOTAL_OPEN=OPEN_DUR+Math.max(...LDELAY),T_TEXT=OPEN_START+TOTAL_OPEN+.5;
+const LEAVES=[[.20,-1,.95,.30],[.30,1,.95,.26],[.43,-1,.80,.40],[.52,1,.78,.36]];
+const STEM=0,LEAF=1,PETAL=2,CENTER=3,GOLDEN=PI*(3-Math.sqrt(5));
+const OPTS=[[3,4,4,5,5,6],[3,4,4,5,5],[2,3,3,4,4],[2,2,3,3,4],[1,2,2,3],[2,3,3]];
+
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+const mk=s=>{let a=s>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+let R=mk(Math.random()*4e9);
+const U=(a,b)=>a+(b-a)*R(),ch=a=>a[Math.floor(R()*a.length)];
+const gauss=()=>Math.sqrt(-2*Math.log(1-R()))*Math.cos(TAU*R());
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const ss=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+const sss=x=>{x=clamp(x,0,1);return x*x*x*(x*(x*6-15)+10)};
+const wprof=u=>{u=clamp(u,1e-4,1);return 1.2*Math.pow(Math.sin(PI*u),.45)*(.55+.45*u)};
+
+/* ---- sprites (letras ya dibujadas, guardadas para no redibujar) ---- */
+const ramps=PB.map(b=>Array.from({length:NLV},(_,i)=>{const t=i/(NLV-1);let c;
+  if(t<=.72){const k=.16+.84*(t/.72);c=b.map(x=>Math.floor(x*k))}
+  else{const m=(t-.72)/.28*.75;c=b.map((x,j)=>Math.floor(x+(SPARK[j]-x)*m))}
+  return`rgb(${c})`}));
+const cache=new Map(),scr=document.createElement("canvas").getContext("2d");
+function sprite(tok,sz,pal,lv,ab){
+  const key=((((tok*8+sz)*5+pal)*8+lv)*NA+ab);let s=cache.get(key);if(s)return s;
+  const px=SIZES[sz],f=`${px}px "DejaVu Sans Mono",Consolas,Menlo,"Courier New",monospace`;
+  scr.font=f;const w=Math.ceil(scr.measureText(TOK[tok]).width)+4,d=Math.ceil(Math.hypot(w,px+6));
+  s=document.createElement("canvas");s.width=s.height=d;const x=s.getContext("2d");
+  x.translate(d/2,d/2);x.rotate(-(ab-AZ)*STEP*PI/180);x.font=f;x.textAlign="center";x.textBaseline="middle";
+  x.fillStyle=ramps[pal][lv];x.fillText(TOK[tok],0,0);cache.set(key,s);return s;
+}
+
+/* ---- construir la rosa: cada "partícula" es una letra o símbolo ---- */
+let P,gl,coreG,nC,dust,sparks,sparkAcc;
+function build(){
+  R=mk(Math.random()*4e9);const sd=Math.sqrt(DENS);P=[];gl=[];
+  const add=(k,g,u,v,tok,size,pal,lvl,tl)=>P.push({k,g,u,v,tok,size,pal,lvl0:lvl,tl,single:TOK[tok].length==1,x:0,y:0,dep:0,ang:0,bump:0,px:0,py:0,lvl:0});
+  const pStem=()=>{const r=R();if(r<.08)return TOK.indexOf("grow()");return r<.62?ch(STEMID):ch(SYMID.slice(0,3))};
+  const pSmall=s=>(s>=3&&R()<.35)?ch(SHORT):ch(SYMID);
+  const pPetal=s=>{const r=R();if(s>=5&&r<.4)return ch(WID);if(s>=3&&r<.38)return ch(SHORT);if(s>=2&&r<.2)return ch(SHORT);return ch([...SYMID,...SYMID.slice(0,3)])};
+  // tallo
+  const n=Math.max(40,Math.floor(330*DENS));
+  for(let i=0;i<n;i++){const h=(i+R())/n,e=R()<.45,v=e?ch([-1,1])*U(.85,1):U(-.8,.8),size=ch([0,1,1,2]);
+    add(STEM,0,h,v,pStem(),size,P_GRN,(e?4.2:2.6)+R()*.9+.5*h,T_STEM[0]+(T_STEM[1]-T_STEM[0])*(.92*h+.08*R()))}
+  // hojas
+  LEAVES.forEach((_,li)=>{
+    const nu=Math.max(4,Math.floor(11*sd)),nv=Math.max(3,Math.floor(7*sd)),fr=li/LEAVES.length;
+    const ltl=u=>T_LEAF[0]+(T_LEAF[1]-T_LEAF[0])*Math.min(1,.75*fr+.13*u+.12*R());
+    for(let a=0;a<nu;a++)for(let b=0;b<nv;b++){const u=.06+.94*((a+R())/nu),v=-.88+1.76*((b+R())/nv),s=ch([1,2,2,3]);
+      add(LEAF,li,u,v,pSmall(s),s,P_GRN,2+1.6*u+R()*.9,ltl(u))}
+    const ne=Math.max(5,Math.floor(12*sd));
+    for(const sg of[-1,1])for(let j=0;j<ne;j++){const u=.10+.88*((j+R())/ne),s=ch([2,2,3]);
+      add(LEAF,li,u,sg*.98,pSmall(s),s,P_GRN,4.2+R()*.9,ltl(u))}
+    const nv2=Math.max(5,Math.floor(9*sd));
+    for(let j=0;j<nv2;j++){const u=.06+.90*((j+R())/nv2),s=ch([1,2]);
+      add(LEAF,li,u,U(-.06,.06),pSmall(s),s,P_GRN,4.6+R()*.7,ltl(u))}
+  });
+  // pétalos
+  let oR=0,iR=0;const oG=LC[0]+LC[1],iG=LC[2]+LC[3]+LC[4];
+  for(let k=0;k<6;k++){
+    const np=LC[k],gu=Math.max(3,Math.round(LG[k][0]*sd)),gv=Math.max(2,Math.round(LG[k][1]*sd)),ne=Math.max(3,Math.floor(Math.floor(LE[k]*sd)/2));
+    for(let i=0;i<np;i++){
+      const g=gl.length;gl.push({layer:k,phi:LPH[k]+TAU*i/np+U(-.12,.12),ph:U(0,TAU),wo:k*.28+R()*.25});
+      let rank;if(k<=1)rank=oR++/oG;else if(k<=4)rank=iR++/iG;else rank=i/np;
+      const launch=(u,e)=>{let ws,we,f;
+        if(k==5){[ws,we]=T_SEPAL;f=.7*rank+.3*R()}
+        else if(k<=1){[ws,we]=T_OUTER;f=e?.5*rank+.12*R():.38+.62*(.7*rank+.3*R())}
+        else{[ws,we]=T_INNER;f=.75*rank+.15*u+.10*R()}
+        return ws+(we-ws)*Math.min(f,1)};
+      const bs=e=>Math.min(ch(OPTS[k])+(e?1:0),SIZES.length-1);
+      const pal=()=>(k<5&&R()<.10)?P_INN:LPAL[k];
+      const mkTok=s=>k<5?pPetal(s):pSmall(s);
+      for(let a=0;a<gu;a++)for(let b=0;b<gv;b++){
+        const u=.06+.94*((a+R())/gu),v=-.93+1.86*((b+R())/gv);let s=bs(false);const t=mkTok(s);if(LONG.includes(t))s=Math.min(s,3);
+        add(PETAL,g,u,v,t,s,pal(),(.8+3.4*Math.pow(u,1.3)+R()*.7)*(k>=3?.85:1),launch(u,false))}
+      for(const sg of[-1,1])for(let j=0;j<ne;j++){
+        const u=.12+.86*((j+R())/ne);let s=bs(true);const t=mkTok(s);if(LONG.includes(t))s=Math.min(s,3);
+        add(PETAL,g,u,sg*.99,t,s,pal(),3.4+1.4*u+R()*.6,launch(u,true))}
+    }
+  }
+  coreG=gl.findIndex(g=>g.layer==4);
+  // centro
+  nC=Math.max(30,Math.floor(100*DENS));
+  for(let k=0;k<nC;k++){const s=ch([1,2,2,3]),r=R(),pal=r<.7?P_CEN:(r<.9?P_INN:P_MID);
+    add(CENTER,0,k,0,pSmall(s),s,pal,3.4+R()*1.6,T_CENTER[0]+(T_CENTER[1]-T_CENTER[0])*(.85*k/nC+.15*R()))}
+  // movimiento de "llegada" de cada letra
+  for(const p of P){
+    p.dur=U(1.5,2.8);p.appear=p.tl-1.1;
+    if(R()<.07&&p.k!=STEM)p.appear=Math.min(p.appear,U(.2,3));
+    if(p.k==STEM){p.sx=HX+gauss()*150;p.sy=VH+U(10,70);p.rotj=U(-6,6)}
+    else{p.sx=U(30,VW-30);p.sy=U(30,VH-30);p.rotj=U(-18,18)}
+    p.da=U(6,26);p.w1=U(.25,.9);p.w2=U(.25,.9);p.p1=U(0,TAU);p.p2=U(0,TAU);
+    p.swirl=U(-.35,.35);p.tw=U(1.2,3.5);p.tp=U(0,TAU);
+  }
+  // polvo de estrellas
+  dust=Array.from({length:130},(_,i)=>({orb:i>=65,x:U(0,VW),y:U(0,VH),vy:U(5,16),amp:U(8,30),w:U(.2,.7),ph:U(0,TAU),tw:U(.8,2.6),th:U(0,TAU),
+    om:U(.05,.16)*ch([-1,1]),r:U(250,390),rad:ch([1,1,1,2,2,3]),ap:i>=65?U(8,20):U(0,5),
+    col:(r=>r<.35?SPARK:r<.65?PB[2]:r<.85?PB[3]:PB[1])(R())}));
+  sparks=[];sparkAcc=0;
+}
+
+function stemPt(h,T,tau){
+  const top=HY+.12*Math.cos(tau)*UNIT;
+  return[HX+BOW*Math.sin(PI*h)+SWAY*h*h*Math.sin(.7*T+1.2*h),BASE_Y+(top-BASE_Y)*h];
+}
+function petalEval(u,v,G,T,ov,ct,st,cx,cy){
+  const c=Math.abs(G.c)<1e-3?1e-3:G.c,a=G.a0+c*u,L=G.L;
+  const s=L/c*(Math.cos(G.a0)-Math.cos(a));let z=L/c*(Math.sin(a)-Math.sin(G.a0))+G.z0;
+  const w=G.W*wprof(u),Rr=s+G.r0,ang=G.phi+clamp(v*w/Math.max(Rr,.14),-1.3,1.3);
+  z+=.10*G.ok*u*v*v+.03*ov*u*u*Math.sin(4*v+6*u-1.7*T+G.ph);
+  const Xw=Rr*Math.cos(ang),Yw=Rr*Math.sin(ang);
+  return[cx+Xw*UNIT,cy-(z*ct-Yw*st)*UNIT,Yw*ct+z*st];
+}
+
+/* ---- posición y brillo de cada letra en el tiempo T ---- */
+function compute(T){
+  const ov=ss((T-OPEN_START)/TOTAL_OPEN),bloom=ss((T-OPEN_START-TOTAL_OPEN*.55)/(TOTAL_OPEN*.45+.01));
+  const tau=TC+(TO-TC)*ov,ct=Math.cos(tau),st=Math.sin(tau),cx=HX+SWAY*Math.sin(.7*T+1.2),cy=HY;
+  const gw=ss((T-OPEN_START-2)/4),opl=LDELAY.map(d=>ss((T-OPEN_START-d)/OPEN_DUR));
+  const G=gl.map(g=>{const l=g.layer,ok=opl[l];return{ok,ph:g.ph,wo:g.wo,W:LW[l],z0:LZ0[l],
+    a0:LA0C[l]*(1-ok)+LA0O[l]*ok+.03*ov*Math.sin(1.1*T+g.ph),c:LCC[l]*(1-ok)+LCO[l]*ok,L:LLEN[l]*(1+.05*ok),
+    phi:g.phi+.02*ov*Math.sin(.7*T+1.7*g.ph),r0:LR0C[l]*(1-ok)+LR0[l]*ok}});
+  const cg=G[coreG],cc=Math.abs(cg.c)>1e-3?cg.c:1e-3,aTip=cg.a0+cc*.92;
+  const s4=cg.L/cc*(Math.cos(cg.a0)-Math.cos(aTip)),z4=cg.L/cc*(Math.sin(aTip)-Math.sin(cg.a0));
+  const rcen=.85*(s4+cg.r0)+.02,cfac=.25+.75*ss((T-OPEN_START)/6);
+  const deg=a=>a*180/PI;
+  for(const p of P){
+    const u=p.u,v=p.v;p.bump=0;
+    if(p.k==STEM){
+      const[sx,sy]=stemPt(u,T,tau),[x1,y1]=stemPt(clamp(u-.01,0,1),T,tau),[x2,y2]=stemPt(clamp(u+.01,0,1),T,tau);
+      p.x=sx+v*(5+(1-u)*3.5);p.y=sy;p.dep=-3;p.ang=deg(Math.atan2(-(y2-y1),x2-x1));
+      p.bump=.45*Math.exp(-Math.pow((u-(((T*.22)%1.5)-.25))/.07,2))*ov;
+    }else if(p.k==LEAF){
+      const l=p.g,hb=LEAVES[l][0],side=LEAVES[l][1],L=LEAVES[l][2],lift=LEAVES[l][3]+.05*Math.sin(.9*T+hb*7);
+      const[bx,by]=stemPt(hb,T,tau),om=1-u;
+      let px=2*om*u*.5*L+u*u*L,py=2*om*u*.34*L+u*u*.16*L,tx=2*om*.5*L+2*u*.5*L,ty=2*om*.34*L+2*u*(-.18*L);
+      const nr=Math.hypot(tx,ty),wl=.2*L*Math.pow(Math.sin(PI*Math.pow(Math.max(u,1e-4),.85)),.7);
+      px=(px+(-ty/nr)*v*wl)*side;py=py+(tx/nr)*v*wl;tx*=side;
+      const rot=side*lift,cr=Math.cos(rot),sr=Math.sin(rot);
+      p.x=bx+(px*cr-py*sr)*UNIT;p.y=by-(px*sr+py*cr)*UNIT;p.dep=-2.5;p.ang=deg(Math.atan2(tx*sr+ty*cr,tx*cr-ty*sr));
+      p.bump=.6*Math.exp(-Math.pow((u-(((T*.30+hb*.5)%1.7)-.3))/.12,2))*ov;
+    }else if(p.k==PETAL){
+      const g=G[p.g],[sx,sy,dep]=petalEval(u,v,g,T,ov,ct,st,cx,cy),du=u>.95?-.04:.04,[sx1,sy1]=petalEval(u+du,v,g,T,ov,ct,st,cx,cy),sg=Math.sign(du);
+      p.x=sx;p.y=sy;p.dep=dep;p.ang=deg(Math.atan2(-(sy1-sy)*sg,(sx1-sx)*sg));
+      p.bump=Math.exp(-Math.pow((u-(((T*.33+g.wo)%1.8)-.4))/.10,2))*gw;
+    }else{
+      const rf=Math.sqrt((u+.5)/nC),r=rcen*rf,zz=z4+.05*(1-rf*rf);
+      const pr=th=>{const Xw=r*Math.cos(th),Yw=r*Math.sin(th);return[cx+Xw*UNIT,cy-(zz*ct-Yw*st)*UNIT,Yw*ct+zz*st]};
+      const th=u*GOLDEN+.10*T,a=pr(th),b=pr(th+.15);
+      p.x=a[0];p.y=a[1];p.dep=a[2]+.02;p.ang=deg(Math.atan2(-(b[1]-a[1]),b[0]-a[0]));
+    }
+    // vuelo desde un punto aleatorio hasta su lugar en la flor
+    const e=sss((T-p.tl)/p.dur),wx=p.sx+p.da*Math.sin(p.w1*T+p.p1),wy=p.sy+p.da*Math.cos(p.w2*T+p.p2);
+    const cxx=p.x-wx,cyy=p.y-wy,sw=p.swirl*Math.sin(PI*e);
+    p.px=wx+cxx*e-cyy*sw;p.py=wy+cyy*e+cxx*sw;p.dep+=3*Math.sin(PI*e);
+    const fade=clamp((T-p.appear)/.9,0,1);
+    p.lvl=(p.lvl0+.5*Math.sin(p.tw*T+p.tp)+.5*bloom+.3*bloom*Math.sin(.9*T)+1.8*Math.sin(PI*e)+2.4*p.bump)*fade*(p.k==CENTER?cfac:1);
+  }
+  return{ov,bloom};
+}
+
+function drawDust(T,ov){
+  for(const d of dust){
+    let x,y;
+    if(d.orb){const th=d.th+d.om*T;x=HX+d.r*Math.cos(th);y=HY+40+.75*d.r*Math.sin(th)+12*Math.sin(.8*T+d.ph)}
+    else{x=d.x+d.amp*Math.sin(d.w*T+d.ph);y=(((d.y-d.vy*T)%VH)+VH)%VH}
+    const tw=.5+.5*Math.sin(d.tw*T+d.ph),vis=clamp((T-d.ap)/2,0,1);
+    let k=(.2+.6*tw)*vis;k=d.orb?k*(.4+.6*ov):k*.8;
+    const c=d.col.map(v=>Math.floor(v*k));
+    if(c[0]+c[1]+c[2]>25){ctx.fillStyle=`rgb(${c})`;ctx.beginPath();ctx.arc(x,y,d.rad,0,TAU);ctx.fill()}
+  }
+}
+function drawSparks(dt,ov){
+  if(dt>0){
+    sparkAcc+=dt*(.8+6*ov);
+    while(sparkAcc>=1){sparkAcc--;for(let t=0;t<6;t++){const j=P[Math.floor(R()*P.length)];
+      if(j.k==PETAL&&j.lvl>3){sparks.push([j.px,j.py,0,U(.7,1.4),U(4,9)]);break}}}
+    sparks.forEach(s=>s[2]+=dt);sparks=sparks.filter(s=>s[2]<s[3]);
+  }
+  ctx.lineWidth=1;
+  for(const[x,y,age,life,size]of sparks){
+    const s=Math.sin(PI*age/life),ln=size*(.35+s),d=ln*.55;
+    ctx.strokeStyle=`rgb(${SPARK.map(c=>Math.floor(c*s))})`;ctx.beginPath();
+    ctx.moveTo(x-ln,y);ctx.lineTo(x+ln,y);ctx.moveTo(x,y-ln);ctx.lineTo(x,y+ln);ctx.stroke();
+    ctx.strokeStyle=`rgb(${SPARK.map(c=>Math.floor(c*s/2))})`;ctx.beginPath();
+    ctx.moveTo(x-d,y-d);ctx.lineTo(x+d,y+d);ctx.moveTo(x-d,y+d);ctx.lineTo(x+d,y-d);ctx.stroke();
+  }
+}
+// resplandor: se achica la imagen y se vuelve a pintar suma de luz
+const mkC=(w,h)=>{const c=document.createElement("canvas");c.width=w;c.height=h;return c};
+const sm=mkC(200,160),ti=mkC(62,50),smx=sm.getContext("2d"),tix=ti.getContext("2d");
+function glow(k){
+  if(k<=.02)return;
+  smx.drawImage(cv,0,0,200,160);tix.drawImage(sm,0,0,62,50);
+  ctx.globalCompositeOperation="lighter";
+  ctx.globalAlpha=clamp(.40*k,0,1);ctx.drawImage(sm,0,0,VW,VH);
+  ctx.globalAlpha=clamp(1.0*k,0,1);ctx.drawImage(ti,0,0,VW,VH);
+  ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
+}
+
+function render(T,dt){
+  ctx.fillStyle="#000";ctx.fillRect(0,0,VW,VH);
+  const{ov,bloom}=compute(T);drawDust(T,ov);
+  const vis=P.filter(p=>p.lvl>=.9).sort((a,b)=>a.dep-b.dep);
+  let budget=220;
+  for(const p of vis){
+    const lv=clamp(Math.floor(p.lvl),0,NLV-1);
+    let ab=p.single?AZ:clamp(Math.round((((p.ang+p.rotj+90)%180+180)%180-90)/STEP)+AZ,0,NA-1);
+    const key=((((p.tok*8+p.size)*5+p.pal)*8+lv)*NA+ab);
+    if(!cache.has(key)){if(budget--<=0)continue}
+    const s=sprite(p.tok,p.size,p.pal,lv,ab);
+    ctx.drawImage(s,Math.round(p.px-s.width/2),Math.round(p.py-s.height/2));
+  }
+  drawSparks(dt,ov);
+  glow(GLOW*(.55+.45*ov)*(.85+.15*bloom));
+  const a=ss((T-T_TEXT)/3);
+  if(a>.003){
+    ctx.globalAlpha=a;ctx.fillStyle="rgb(255,205,220)";ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font='italic 25px Georgia,Palatino,"Times New Roman",serif';
+    ctx.fillText(MSG[0],VW/2,742);ctx.fillText(MSG[1],VW/2,774);ctx.globalAlpha=1;
+  }
+}
+
+/* ---- ciclo principal ---- */
+let T=0,paused=false,last=performance.now();
+function fit(){const k=Math.min(innerWidth/VW,innerHeight/VH);cv.style.width=VW*k+"px";cv.style.height=VH*k+"px"}
+addEventListener("resize",fit);fit();build();
+addEventListener("keydown",e=>{
+  if(e.code=="Space"){e.preventDefault();T=0;sparks=[];sparkAcc=0}
+  else if(e.key=="r"||e.key=="R"){build();T=0}
+  else if(e.key=="p"||e.key=="P")paused=!paused;
+});
+cv.addEventListener("dblclick",()=>{T=0;sparks=[];sparkAcc=0});
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  const step=paused?0:dt;T+=step;render(T,step);requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

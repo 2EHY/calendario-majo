@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>I love you &lt;3</title>
+<style>
+html,body{margin:0;height:100%;background:#0a0508;overflow:hidden}
+canvas{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#h{position:fixed;bottom:6px;left:0;right:0;text-align:center;font:11px monospace;color:#555}
+</style></head><body>
+<canvas id="c" width="1900" height="1000"></canvas>
+<div id="h">Espacio o doble clic: reiniciar</div>
+<script>
+const W=1900,H=1000,SCALE=24,YOFF=60,BG="#0a0508";
+const WORDS=["Bonita","Majito","Majo","Amiga","Fastidiosita","Amiga","Bonita"];
+const CENTER_TEXT=" You'II Always be that great friend, I Love you <3";
+const COLORS=[[255,70,35],[255,130,45],[255,45,45],[255,190,90],[255,95,60]];
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
+
+// 1) la fórmula matemática del corazón
+function heart(t){
+  const x=16*Math.pow(Math.sin(t),3);
+  const y=13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+  return[x,-y];
+}
+const toScreen=(x,y)=>[x*SCALE+W/2,y*SCALE+H/2+YOFF];
+const mkP=(x,y,order,kind)=>({x,y,order,kind,word:pick(WORDS),color:pick(COLORS),alpha:0,flicker:rnd(0,6.283),delay:0,mult:rnd(.85,1.15)});
+const far=(placed,x,y,gap)=>placed.every(([a,b])=>Math.hypot(x-a,y-b)>=gap);
+
+let P,fillStart,centerStart,frame;
+function build(){
+  P=[];const placed=[];
+  // 2) el contorno: puntos sobre la curva, sin que se amontonen
+  for(let i=0;i<160;i++){
+    const[bx,by]=heart(i/160*6.283),[sx,sy]=toScreen(bx,by);
+    if(!far(placed,sx,sy,34))continue;
+    placed.push([sx,sy]);P.push(mkP(sx,sy,i,"outline"));
+  }
+  const outline=P.slice(),span=Math.max(...outline.map(p=>p.order));
+  fillStart=Math.floor(span*1.6)+30;centerStart=fillStart+200;
+  outline.forEach(p=>p.delay=Math.floor(p.order*1.6));
+  // 3) el relleno: puntos al azar dentro del corazón
+  const pl2=[];let n=0,att=0;
+  while(n<130&&att<130*80){
+    att++;
+    const[bx,by]=heart(rnd(0,6.283)),r=rnd(0,.86),[sx,sy]=toScreen(bx*r,by*r);
+    if(!far(pl2,sx,sy,46))continue;
+    pl2.push([sx,sy]);const p=mkP(sx,sy,Math.floor(rnd(0,321)),"fill");
+    p.delay=fillStart+p.order;P.push(p);n++;
+  }
+  frame=0;
+}
+
+// texto con "brillo": se dibuja grande y transparente detrás del texto normal
+function glowText(txt,px,x,y,a,color,bold,family){
+  if(a<=0)return;
+  const c=`rgb(${color})`;ctx.fillStyle=c;
+  const f=k=>`${bold?"bold ":""}${px*k}px ${family}`;
+  if(a>10/255){
+    ctx.globalAlpha=a/7;ctx.font=f(2.4);ctx.fillText(txt,x,y);
+    ctx.globalAlpha=a/3;ctx.font=f(1.6);ctx.fillText(txt,x,y);
+  }
+  ctx.globalAlpha=a;ctx.font=f(1);ctx.fillText(txt,x,y);
+}
+
+function draw(f){
+  ctx.globalAlpha=1;ctx.fillStyle=BG;ctx.fillRect(0,0,W,H);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  for(const p of P){
+    if(frame>p.delay&&p.alpha<255)p.alpha=Math.min(255,p.alpha+(14+rnd(0,4))*f);
+    const flick=p.alpha>=255?.75+.25*Math.sin(frame*.04+p.flicker):1;
+    const a=p.alpha*flick/255;
+    glowText(p.word,(p.kind=="outline"?21:18)*p.mult,p.x,p.y,a,p.color,true,"Arial,Helvetica,sans-serif");
+  }
+  if(frame>centerStart){
+    const prog=Math.min(1,(frame-centerStart)/60),a=1-Math.exp(-prog*8),pulse=1+.025*Math.sin(frame*.05);
+    glowText(CENTER_TEXT,54*pulse,W/2,H/2,a,[255,250,245],true,"Georgia,'Times New Roman',serif");
+  }
+  ctx.globalAlpha=1;
+}
+
+// 4) ciclo: cada vuelta es un "cuadro" (60 por segundo)
+let last=performance.now();
+function loop(now){
+  const f=Math.min((now-last)/16.667,3);last=now;frame+=f;draw(f);requestAnimationFrame(loop);
+}
+function fit(){const k=Math.min(innerWidth/W,innerHeight/H);cv.style.width=W*k+"px";cv.style.height=H*k+"px"}
+addEventListener("resize",fit);fit();build();
+addEventListener("keydown",e=>{if(e.code=="Space"){e.preventDefault();build()}});
+cv.addEventListener("dblclick",build);
+requestAnimationFrame(loop);
+</script></body></html>

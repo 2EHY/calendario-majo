@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torre Eiffel ASCII</title>
+<style>
+html,body{margin:0;height:100%;background:#000}
+body{display:flex;align-items:center;justify-content:center}
+canvas{display:block;width:min(100vw,100vh*792/1036);height:auto;aspect-ratio:792/1036;touch-action:manipulation}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const CREDIT="@em_hy25";
+const COLS=88,ROWS=74,CW=9,CH=14,W=COLS*CW,H=ROWS*CH,ASP=W/H,ZOOM=2.45,HOR=.83,CAMD=444,EYE=1.6,TOWER=330,TAU=Math.PI*2;
+const POOLS=["1il!;:","rtfjcvxz=+","aeoun0{}[]<>","08B$#&%Q"];
+const STEEL=[.45,.62,1],GOLD=[1,.62,.16],GOLDHI=[1,.8,.36],WHITE=[.92,.95,1],RED=[1,.16,.2],BEAM=[1,.92,.72],STONE=[.85,.76,.6],LAMP=[1,.82,.5],WARM=[1,.74,.36],COOL=[.7,.84,1],IRON=[.62,.66,.8];
+const FIRE=[[1,.25,.3],[1,.78,.3],[.35,.85,1],[1,.45,.85],[.5,1,.55],[.95,.95,1],[.6,.5,1]];
+const T_BUILD=[.8,7.2],T_GLOW=[7.8,9.8],T_BEACON=10.2,T_SPARK=11,T_FW=12,FLASH=.6;
+const smooth=x=>{x=Math.min(Math.max(x,0),1);return x*x*(3-2*x)};
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+function mb(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const hw=h=>62.5*Math.exp(-h/98),ls=h=>.12*hw(h)+5,HM=98*Math.log(62.5*.76/10);
+const bt=h=>T_BUILD[0]+(T_BUILD[1]-T_BUILD[0])*Math.pow(clamp(h/TOWER,0,1),.7);
+function stroke(tx,ty){
+  const l=Math.hypot(tx,ty);if(l<1e-6)return"+";
+  const m=Math.hypot(tx,ty,0)/Math.max(l,1e-9);
+  const a=((Math.atan2(ty,tx)*180/Math.PI)%180+180)%180;
+  return a<25?"-":a<72?"/":a<108?"|":a<155?"\\":"-";
+}
+
+// Geometría de la torre (metros). k: 0 línea, 1 malla, 2 plataforma
+const G=[];
+const add=(x,y,z,k,app,sc,fl)=>G.push([x,y,z,k,app,sc||"",fl?1:0]);
+function line(a,b,k,appF,step=2){
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],L=Math.hypot(dx,dy,dz),n=Math.max(1,Math.ceil(L/step)),sc=stroke(dx,dy);
+  for(let i=0;i<=n;i++){const u=i/n,y=a[1]+dy*u;add(a[0]+dx*u,y,a[2]+dz*u,k,appF(y),sc,0)}
+}
+const legC=(qx,qz,i,h)=>{const w=hw(h),s=ls(h),lo=w-2*s,[ax,az]=[[lo,lo],[w,lo],[w,w],[lo,w]][i];return[qx*ax,h,qz*az]};
+const colC=(i,h)=>{const w=hw(h),[ax,az]=[[-1,-1],[1,-1],[1,1],[-1,1]][i];return[ax*w,h,az*w]};
+const levels=(h0,h1,f)=>{const o=[h0];while(o[o.length-1]+f(o[o.length-1])<h1-3)o.push(o[o.length-1]+f(o[o.length-1]));return o.concat([h1])};
+function lattice(c,hs){
+  for(let i=0;i<4;i++){const j=(i+1)%4;
+    for(let k=0;k<hs.length-1;k++){const h0=hs[k],h1=hs[k+1];
+      line(c(i,h0),c(j,h1),0,bt,2.2);line(c(j,h0),c(i,h1),0,bt,2.2);line(c(i,h1),c(j,h1),0,bt,2.2);}}
+}
+function girder(c,h0,h1){for(let h=h0;h<h1;h++){const a=c(h),b=c(h+1);add(a[0],a[1],a[2],0,bt(h),stroke(b[0]-a[0],b[1]-a[1]),0)}}
+function mesh(ca,cb,cen,h0,h1){
+  for(let h=h0;h<h1;h+=3)for(let k=0;k<5;k++){
+    const s=.08+.84*k/4,a=ca(h),b=cb(h),c=cen(h);
+    const p=[a[0]*(1-s)+b[0]*s,h,a[2]*(1-s)+b[2]*s],ix=c[0]-p[0],iz=c[2]-p[2],l=Math.hypot(ix,iz)||1;
+    add(p[0]+.8*ix/l,h,p[2]+.8*iz/l,1,bt(h),"",0);
+  }
+}
+function platform(h0,h1,w,hole){
+  const app=bt(h1)+.15;
+  for(let y=h0;y<=h1+.1;y+=1.2)for(let u=-w;u<w;u+=1.2){
+    add(w,y,u,2,app,"",1);add(-w,y,u,2,app,"",1);add(u,y,w,2,app,"",1);add(u,y,-w,2,app,"",1);
+  }
+  for(let x=-w;x<=w+.1;x+=2)for(let z=-w;z<=w+.1;z+=2)if(Math.max(Math.abs(x),Math.abs(z))>hole)add(x,h1,z,2,app,"",1);
+}
+[[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([qx,qz])=>{
+  const c=(i,h)=>legC(qx,qz,i,h),mid=h=>[qx*(hw(h)-ls(h)),h,qz*(hw(h)-ls(h))];
+  for(let i=0;i<4;i++){girder(h=>c(i,h),0,HM);mesh(h=>c(i,h),h=>c((i+1)%4,h),mid,0,HM)}
+  lattice(c,levels(0,HM,y=>1.4*ls(y)));
+});
+for(let a=0;a<2;a++){
+  const ra=hw(18)-2*ls(18)-3*a,rb=34-3*a;
+  for(let k=0;k<4;k++){const ca=Math.cos(k*TAU/4),sa=Math.sin(k*TAU/4);
+    for(let i=0;i<=60;i++){
+      const th=Math.PI*i/60,x=ra*Math.cos(th),y=18+rb*Math.sin(th),z=hw(y)-1.5;
+      add(ca*x+sa*z,y,-sa*x+ca*z,0,bt(52)+.6*clamp((y-18)/34,0,1),stroke(-Math.sin(th)*ra,Math.cos(th)*rb),1);
+    }}
+}
+platform(57,64,hw(57)+3,24);platform(115,121,hw(115)+2,12);
+for(let i=0;i<4;i++){
+  girder(h=>colC(i,h),HM,276);
+  mesh(h=>colC(i,h),h=>colC((i+1)%4,h),h=>[0,h,0],HM,276);
+}
+lattice(colC,levels(HM,276,y=>1.3*hw(y)));
+platform(274,288,7,0);platform(288,293,4,0);
+for(let y=293;y<TOWER;y+=.8)add(0,y,0,0,bt(y),"|",0);
+for(const [y,r] of [[300,2.5],[310,1.5]])for(let x=-r;x<=r;x+=.8)add(x,y,0,0,bt(y),"-",0);
+const N=G.length;
+const GX=new Float32Array(N),GY=new Float32Array(N),GZ=new Float32Array(N),GK=new Uint8Array(N),GA=new Float32Array(N),GF=new Uint8Array(N),GS=[],GG=new Float32Array(N);
+const rg=mb(1);
+G.forEach((g,i)=>{GX[i]=g[0];GY[i]=g[1];GZ[i]=g[2];GK[i]=g[3];GA[i]=g[4];GS[i]=g[5];GF[i]=g[6];GG[i]=rg()});
+const lineIdx=[];for(let i=0;i<N;i++)if(GK[i]===0)lineIdx.push(i);
+const r9=mb(9),TW=[],TP=[],TR=[];
+for(let i=0;i<1100;i++){TW.push(lineIdx[Math.floor(r9()*lineIdx.length)]);TP.push(r9());TR.push(.6+.9*r9())}
+
+// Calle: casas, farolas y líneas de la calzada
+const STREET=[];
+(function(){
+  const r=mb(17);
+  for(const side of [-1,1]){
+    let start=-20;
+    while(start<170){
+      const w=3.6*Math.round(4+r()*3),top=17.5+r()*5,tone=r();
+      for(let d=Math.max(start,12);d<start+w&&d<170;d+=3.6){
+        for(let f=0;f<6;f++){const y=4.2+3.1*f+1.2;if(y>top-1)break;
+          const lit=r()<.45;if(lit)STREET.push([side*22,y,CAMD-d-1.8,r()<.7?"#":"=",r()<.8?WARM:COOL,.85]);}
+        const sh=r()<.8;if(sh)STREET.push([side*22,1.6,CAMD-d-1.8,"=",WARM,.85]);
+      }
+      for(let d=Math.max(start,12);d<start+w&&d<170;d+=1){
+        STREET.push([side*22,top,CAMD-d,"-",STONE,.6]);STREET.push([side*22,top+3.5,CAMD-d,"-",[.55,.64,.85],.55]);
+      }
+      for(let y=0;y<top+3.5;y+=2)STREET.push([side*22,y,CAMD-start-.1,"|",STONE,.5]);
+      start+=w;
+    }
+  }
+  for(const x0 of [-11,-3.5,3.5,11])for(let d=12;d<170;d+=1.2)STREET.push([x0,0,CAMD-d,"|",STONE,.4*(1.2-d/170)]);
+  for(const lx of [-19,19])for(let d=28;d<170;d+=24){
+    for(let y=0;y<4.4;y+=.5)STREET.push([lx,y,CAMD-d,"|",IRON,.7]);
+    STREET.push([lx,4.7,CAMD-d,"@",LAMP,1.4]);
+  }
+})();
+const rs=mb(5),SKY=[];for(let i=0;i<220;i++)SKY.push([rs(),rs(),rs()]);
+
+// Lienzo
+const cv=document.getElementById("c");cv.width=W;cv.height=H;
+const ctx=cv.getContext("2d");
+const sm=document.createElement("canvas");sm.width=W/6;sm.height=H/6;const smc=sm.getContext("2d");
+const CELLS=COLS*ROWS,chr=new Array(CELLS),col=new Float32Array(CELLS*3),dep=new Float32Array(CELLS);
+const prj=(x,y,d)=>[(.5+x/d*ZOOM*.5)*COLS,(HOR-(y-EYE)/d*ZOOM*.5*ASP)*ROWS];
+function plot(sx,sy,d,c,rgb,k,force){
+  const ix=Math.floor(sx),iy=Math.floor(sy);
+  if(ix<0||ix>=COLS||iy<0||iy>=ROWS||d<=.5)return;
+  const i=iy*COLS+ix;
+  if(!force&&d>=dep[i])return;
+  dep[i]=d;chr[i]=c;col[i*3]=rgb[0]*k;col[i*3+1]=rgb[1]*k;col[i*3+2]=rgb[2]*k;
+}
+
+function frame(t){
+  chr.fill("");col.fill(0);dep.fill(Infinity);
+  for(const s of STREET){const d=CAMD-s[2],[sx,sy]=prj(s[0],s[1],d);plot(sx,sy,d,s[3],s[4],s[5]*.85)}
+
+  // torre
+  for(let i=0;i<N;i++){
+    if(t<GA[i])continue;
+    const age=t-GA[i],d=CAMD-GZ[i],[sx,sy]=prj(GX[i],GY[i],d),k=GK[i];
+    const on=T_GLOW[0]+(T_GLOW[1]-T_GLOW[0])*GY[i]/TOWER,lit=smooth((t-on)/.5),fr=Math.exp(-(((t-on-.15)/.2)**2));
+    let L=(k===1?.62:k===0?.95:1)*(.55+.55*(.35+.5*GG[i]))+.9*fr;
+    const g=k===1?GOLD:GOLDHI,m=.88+.2*GG[i];
+    let rgb=[0,1,2].map(j=>{let v=STEEL[j]+(g[j]*m-STEEL[j])*lit;return v+(1-v)*clamp(fr,0,1)*.7});
+    let c=GS[i];
+    if(t<T_BUILD[1]+1&&age<.12&&k!==1){c="*";L=1.3;rgb=WHITE}
+    else if(GF[i]&&age<FLASH){const f=Math.pow(1-age/FLASH,2);rgb=rgb.map(v=>v+(1-v)*f);L+=1.3*f}
+    const ix=Math.floor(sx),iy=Math.floor(sy);
+    if(c===""){
+      const h=(iy*7919+ix*104729)%9973,p=POOLS[clamp(Math.floor(L*3.2),0,3)];
+      c=p[(h+Math.floor(t*4+h%11))%p.length];
+    }
+    const b=GS[i]!==""?Math.max(.85,L):clamp(.45+.55*L/.9,.45,1);
+    plot(sx,sy,d,c,rgb,Math.min(b,1.5));
+  }
+
+  // cielo: estrellas
+  const hor=Math.floor(HOR*ROWS);
+  for(const s of SKY){
+    const ix=Math.floor(s[0]*COLS),iy=Math.floor(s[1]*(hor-1)),i=iy*COLS+ix;
+    if(dep[i]!==Infinity)continue;
+    const tw=.12+.6*Math.pow(clamp(Math.sin(t*(1+2*s[2])+s[2]*50),0,1),4);
+    plot(ix,iy,1e9,tw<.35?".":tw<.6?"+":"*",WHITE,tw);
+  }
+
+  // faro de la cima
+  if(t>T_BEACON){
+    const on=smooth((t-T_BEACON)/.8),top=[0,291,0],M=TOWER/2.6;
+    for(let j=0;j<2;j++){
+      const a=t*.9+j*Math.PI,dx=Math.cos(a),dz=Math.sin(a);
+      let first=null,last=null;const pts=[];
+      for(let q=0;q<300;q++){
+        const s=(1-q/300)*6*M+.1*M,x=dx*s,y=291+.035*s,z=dz*s,d=CAMD-z;
+        if(d<=2)continue;
+        const [sx,sy]=prj(x,y,d);pts.push([sx,sy,d,s/M]);
+      }
+      if(pts.length<2)continue;
+      const ch=stroke((pts[0][0]-pts[pts.length-1][0])*CW/CH*1,-(pts[0][1]-pts[pts.length-1][1]));
+      for(const [sx,sy,d,s] of pts){
+        const b=on*.85*Math.exp(-s/2.4)*smooth((d*(TOWER/(2.6*TOWER))*2.6/TOWER*TOWER*.00788-1.2)/1.5);
+        const ix=Math.floor(sx),iy=Math.floor(sy);
+        if(b>.05&&ix>=0&&ix<COLS&&iy>=0&&iy<ROWS&&dep[iy*COLS+ix]===Infinity)plot(sx,sy,1e8,b<.18?".":ch,BEAM,b);
+      }
+    }
+  }
+
+  // fuegos artificiales
+  if(t>=T_FW){
+    const last=Math.floor((t-T_FW)/.55),M=TOWER/2.6;
+    for(let b=Math.max(0,last-6);b<=last;b++){
+      const r=mb(1000+b),t0=T_FW+b*.55+r()*.3;if(t<t0)continue;
+      const bx=(r()<.5?-1:1)*(.35+1.35*r()),by=-.1+1.4*r(),bz=-1+1.5*r();
+      const pal=FIRE[Math.floor(r()*7)],pal2=FIRE[Math.floor(r()*7)];
+      const P=(x,y,z,c,rgb,k)=>{const d=CAMD-z*M,[sx,sy]=prj(x*M,(y+1.15)*M+EYE*0,d);plot(sx,sy,d,c,rgb,k)};
+      if(t<t0+.75){const u=1-Math.pow(1-(t-t0)/.75,2);P(bx,-1.15+(by+1.15)*u,bz*u,"|",LAMP,1.2);continue}
+      const age=t-t0-.75;if(age>1.9)continue;
+      const n=44,fade=Math.pow(1-age/1.9,1.4);
+      for(let q=0;q<n;q++){
+        const i=q+.5,yy=1-2*i/n,rr=Math.sqrt(1-yy*yy),th=Math.PI*(3-Math.sqrt(5))*i,sp=.5+.2*((q*7919)%100)/100;
+        for(let tl=0;tl<3;tl++){
+          const a=Math.max(age-tl*.06,0),e=sp*(1-Math.exp(-1.8*a))/1.8;
+          let c=q%3?pal:pal2;const wh=clamp(1-age/.25,0,1);c=c.map(v=>v+(1-v)*wh);
+          const kk=1.5*fade*[1,.6,.35][tl]*(age>.9?.5+.5*Math.sin(age*40+q*2.3):1);
+          P(bx+rr*Math.cos(th)*e,by+yy*e-.12*a*a,bz+rr*Math.sin(th)*e,tl===0?(kk>.8?"*":kk>.35?"+":"."):".",c,kk);
+        }
+      }
+    }
+  }
+
+  // destellos
+  if(t>T_SPARK){
+    const rate=.075*smooth((t-T_SPARK)/1.5);
+    for(let q=0;q<TW.length;q++){
+      const ph=(t*TR[q]+TP[q])%1;if(ph>=rate)continue;
+      const i=TW[q],d=CAMD-GZ[i],[sx,sy]=prj(GX[i],GY[i],d);
+      plot(sx,sy,d-.5,ph/rate<.5?"*":"+",WHITE,1.3);
+    }
+  }
+  // luz roja de la antena
+  if(t>T_GLOW[1]){const d=CAMD,[sx,sy]=prj(0,TOWER+.5,d),bl=Math.sin(t*3.5)>.2;plot(sx,sy,d-1,bl?"@":"o",RED,bl?1.3:.35,true)}
+}
+
+function draw(t){
+  frame(t);
+  ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+  ctx.font=`15px Consolas,Menlo,"DejaVu Sans Mono","Courier New",monospace`;
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  const fade=smooth(t/.8);
+  for(let i=0;i<CELLS;i++){
+    const c=chr[i];if(!c)continue;
+    const r=Math.min(255,col[i*3]*fade*255)|0,g=Math.min(255,col[i*3+1]*fade*255)|0,b=Math.min(255,col[i*3+2]*fade*255)|0;
+    ctx.fillStyle=`rgb(${r},${g},${b})`;
+    ctx.fillText(c,(i%COLS)*CW+CW/2,Math.floor(i/COLS)*CH+CH/2);
+  }
+  smc.clearRect(0,0,sm.width,sm.height);smc.drawImage(cv,0,0,sm.width,sm.height);
+  ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=.6;ctx.imageSmoothingEnabled=true;ctx.drawImage(sm,0,0,W,H);ctx.restore();
+  ctx.font="15px Consolas,Menlo,monospace";ctx.textAlign="left";
+  ctx.fillStyle="rgb(176,168,196)";ctx.fillText(CREDIT,24,H-70);
+  ctx.fillStyle="rgb(110,104,120)";ctx.fillText("Espacio pausa · R reinicia · S captura",24,H-24);
+  ctx.textAlign="right";ctx.fillStyle="rgb(255,196,90)";
+  ctx.fillText((Math.floor(t*2)%2===0?"● ":"  ")+"t "+t.toFixed(2).padStart(5,"0")+"s",W-24,24);
+}
+
+let t=0,paused=false,last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,1/15);last=now;
+  if(!paused)t+=dt;
+  draw(t);
+  requestAnimationFrame(loop);
+}
+addEventListener("keydown",e=>{
+  if(e.code==="Space"){e.preventDefault();paused=!paused}
+  else if(e.key==="r"||e.key==="R")t=0;
+  else if(e.key==="s"||e.key==="S"){const a=document.createElement("a");a.download="eiffel.png";a.href=cv.toDataURL("image/png");a.click()}
+});
+let tapAt=0;
+cv.addEventListener("click",()=>{const n=performance.now();if(n-tapAt<350)t=0;else paused=!paused;tapAt=n});
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

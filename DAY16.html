@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>For You</title>
+<style>
+html,body{margin:0;height:100%;background:#030203;overflow:hidden}
+canvas{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#h{position:fixed;bottom:4px;left:0;right:0;text-align:center;font:11px monospace;color:#444}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="h">R o doble clic: reiniciar</div>
+<script>
+const FPS=30,PI=Math.PI,D2R=PI/180,CW=7,CH=14,ROWS=44,COLS=Math.floor(ROWS*CH/CW),W=COLS*CW,H=ROWS*CH,S=H/640;
+const T_ENV_IN=1.6,T_CUR0=1.9,T_CUR1=4.1,T_CLICK=4.55,T_BURN=T_CLICK+.12,T_SPREAD=3.4,T_R0=T_BURN+2.3,T_FORM=3.8,T_GLOW=T_R0+1.8,T_FIRE_END=T_BURN+T_SPREAD+2.2;
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+const clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v,ease=t=>{t=clamp(t);return t*t*(3-2*t)};
+const mix=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k],sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
+let seed=21;const R=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const U=(a,b)=>a+(b-a)*R();
+const hs_=(x,y)=>{let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296*2-1};
+function vn(x,y){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+  const a=hs_(xi,yi),b=hs_(xi+1,yi),c=hs_(xi,yi+1),d=hs_(xi+1,yi+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+const nz=(t,a=1)=>(Math.sin(t*2.1*a)+.7*Math.sin(t*3.3*a+1.7)+.4*Math.sin(t*5.7*a+.6))/2.1;
+function lut(stops,n=64){const o=[];for(let i=0;i<n;i++){const v=i/(n-1);for(let k=0;k<stops.length-1;k++){const[a,ca]=stops[k],[b,cb]=stops[k+1];if(v<=b){o.push(mix(ca,cb,(v-a)/(b-a)));break}}}return o}
+const LUT=lut([[0,[.3,.01,0]],[.18,[.78,.05,.01]],[.38,[1,.24,.02]],[.6,[1,.52,.05]],[.8,[1,.8,.26]],[1,[1,.98,.82]]]);
+const RLUT=lut([[0,[.1,0,.02]],[.22,[.34,.01,.05]],[.45,[.66,.04,.09]],[.68,[.9,.09,.15]],[.88,[1,.24,.26]],[1,[1,.55,.52]]]);
+const BLUE=lut([[0,[.01,.03,.16]],[.25,[.03,.14,.52]],[.5,[.1,.38,.95]],[.75,[.5,.78,1]],[1,[1,1,1]]]);
+const RCH="-=+*#%&@8",SMOKE_C=[.5,.44,.44],BG=[.01,.007,.012];
+const HS=Float32Array.from({length:ROWS*COLS},R),HS2=Float32Array.from({length:ROWS*COLS},R);
+const key=(r,c)=>r*COLS+c;
+
+/* ---- el sobre ---- */
+const CX=W/2,EW=.76*W,EH=.74*EW,ECY=.55*H,EX0=CX-EW/2,EX1=CX+EW/2,EY0=ECY-EH/2,EY1=ECY+EH/2,FLAP_H=.5*EH,TIPY=EY0+FLAP_H,HR=.062*H,HCY=TIPY-.25*HR;
+const XPL=CX-.17*EW,XPR=CX+.17*EW,YPL=EY0+FLAP_H*(1-.17*EW/(EW/2)),IGX=CX,IGY=HCY;
+const GL={F:["###","#..","##.","#..","#.."],O:["###","#.#","#.#","#.#","###"],R:["##.","#.#","##.","#.#","#.#"],Y:["#.#","#.#",".#.",".#.",".#."],U:["#.#","#.#","#.#","#.#","###"]," ":["...","...","...","...","..."]};
+const TXT=["","","","",""];[..."FOR YOU"].forEach((ch,i)=>{for(let k=0;k<5;k++)TXT[k]+=GL[ch][k]+(i<6?".":"")});
+const TW=TXT[0].length,TC0=Math.floor(CX/CW-TW),TR0=Math.floor((HCY+1.2*HR)/CH)+2;
+const ink=(r,c)=>{if(c<TC0)return false;const px=Math.floor((c-TC0)/2),py=r-TR0;return px<TW&&py>=0&&py<5&&TXT[py][px]=="#"};
+const PAPER="#%&@8",FLAPC=[.85,.67,.44],BODYC=[.73,.55,.34],SIDEC=[.66,.48,.29],BOTC=[.78,.6,.38],INK=[.14,.08,.05],INKT=[.24,.12,.06];
+const STRIPE=[[.74,.17,.15],[.93,.88,.76],[.17,.29,.64]];
+const heartF=(hx,hy,s)=>{const X=hx/s,Y=(hy-.25)/s+.25;return Math.pow(X*X+Y*Y-1,3)-X*X*Y*Y*Y};
+const inSeal=(x,y)=>{const a=(x-CX)/HR,b=(HCY-y)/HR;return a>-1.4&&a<1.4&&b>-1.3&&b<1.6&&heartF(a,b,1)<=0};
+function envStyle(r,c,x,y,hs,hs2){
+  if(x<EX0||x>EX1||y<EY0||y>EY1)return null;
+  const hx=(x-CX)/HR,hy=(HCY-y)/HR;
+  if(hx>-1.4&&hx<1.4&&hy>-1.3&&hy<1.6&&heartF(hx,hy,1)<=0){
+    const k=clamp(.5-.3*hx+.28*hy);
+    if(heartF(hx,hy,.9)>0)return["#",[.5,.13,.28]];
+    if(heartF(hx,hy,.7)>0)return["&%#"[Math.floor(hs*3)%3],mix([.86,.4,.58],[1,.74,.86],k)];
+    if((hx+.4)**2+(hy-.6)**2<.045)return["*",[1,.93,.97]];
+    return[hs2>.82?"%":"@",mix([.74,.24,.44],[.97,.6,.76],k)];
+  }
+  if(ink(r,c))return["@",INKT];
+  if(ink(r-1,c-1))return["%",[.45,.29,.15]];
+  const dfl=EY0+FLAP_H*(1-Math.abs(x-CX)/(EW/2))-y;
+  if(Math.abs(dfl)<.45*CH)return[x<CX?"\\":"/",INK];
+  let side=false;
+  if(dfl<0){
+    if(x<=XPL){const yl=EY1+(YPL-EY1)*(x-EX0)/(XPL-EX0);if(Math.abs(y-yl)<.45*CH)return["/",INK];side=y<yl}
+    else if(x>=XPR){const yr=YPL+(EY1-YPL)*(x-XPR)/(EX1-XPR);if(Math.abs(y-yr)<.45*CH)return["\\",INK];side=y<yr}
+  }
+  if(x<EX0+1.3*CW||x>EX1-1.3*CW||y<EY0+.9*CH||y>EY1-.9*CH)return["/",STRIPE[Math.floor(((c+r)%6)/2)]];
+  const base=dfl>=0?FLAPC:(side?SIDEC:BOTC);let k=(1.06-.2*(y-EY0)/EH)*(.88+.24*hs2);
+  if(dfl<0&&dfl>-1.4*CH)k*=.72+.2*(-dfl)/(1.4*CH);else if(dfl>.45*CH&&dfl<1.4*CH)k*=1.07;
+  return[PAPER[Math.floor(hs*PAPER.length)%PAPER.length],sc(base,k)];
+}
+const raw=[],SHD=[];
+for(let r=0;r<ROWS;r++){const y=(r+.5)*CH;for(let c=0;c<COLS;c++){const x=(c+.5)*CW,s=envStyle(r,c,x,y,HS[key(r,c)],HS2[key(r,c)]);
+  if(s)raw.push([r,c,s[0],s[1],x,y]);else if(x>=EX0+.9*CW&&x<=EX1+1.8*CW&&y>=EY0+.8*CH&&y<=EY1+2*CH)SHD.push([r,c,x,y])}}
+const MAXD=Math.max(...raw.map(e=>Math.hypot(e[4]-IGX,e[5]-IGY)));
+const ENVC=[],SEALC=[];
+for(const[r,c,ch,col,x,y]of raw){const d=Math.hypot(x-IGX,y-IGY),nzv=vn(x*.035+4,y*.035+9)*.5+.5,tb=T_SPREAD*Math.pow(d/MAXD,.92)+.6*nzv*Math.min(1,d/(.12*H));
+  ENVC.push({r,c,ch,col,tb,hs:HS[key(r,c)],hs2:HS2[key(r,c)],x,y});if(inSeal(x,y))SEALC.push(key(r,c))}
+const ENV_SORTED=[...ENVC].sort((a,b)=>a.tb-b.tb),TBS=ENV_SORTED.map(e=>e.tb);
+const bisectR=(a,v)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<=v)lo=m+1;else hi=m}return lo};
+const SHDC=SHD.map(([r,c,x,y])=>{const d=Math.hypot(x-IGX,y-IGY),tb=T_SPREAD*Math.pow(d/MAXD,.92),ex=Math.max(0,x-EX1,EX0-x),ey=Math.max(0,y-EY1,EY0-y),f=1-clamp(Math.hypot(ex,ey)/(2*CW));
+  return{r,c,ch:f>.45?":":".",col:sc([.12,.08,.06],.35+.65*f),tb,hs:HS[key(r,c)]}});
+const BED=[],RB0=Math.floor(EY1/CH)+1;
+for(const rr of[RB0,RB0+1]){if(rr>=ROWS)continue;for(let c=0;c<COLS;c++){const x=(c+.5)*CW,u=1-Math.pow((x-CX)/(EW*.5),2);if(u>.12)BED.push([rr,c,Math.sqrt(u),HS[key(rr,c)],rr==RB0])}}
+
+/* ---- la rosa ---- */
+const RX=CX,RR=.175*H,RY=.29*H,STEM_Y1=.885*H,HEAD_B=RY+1.38*RR,TOP_Y=RY-1.1*RR,STEM_HW=.8*CW;
+const LAYERS=[[1,5,0,.17],[.82,5,.9,.16],[.65,4,1.7,.15],[.49,3,2.4,.13]],LBASE=[.34,.4,.46,.52],SPIR_R=.3;
+const SEPALS=[[-.55,1,212,1,.13,-.1],[-.22,1.1,245,.9,.11,-.08],[.55,1,-32,1,.13,.1],[.22,1.1,-65,.9,.11,.08],[0,1.15,270,.72,.1,0]];
+const LEAVES=[[2.1,150,1.55,.36,.16],[2.7,28,1.45,.33,-.14],[3.1,155,1.1,.26,.12]];
+const THORNS=[[.6*H,1],[.69*H,-1],[.77*H,1]],GREEN_D=[.03,.14,.05],GREEN_L=[.14,.45,.18];
+const stemX=y=>RX+.016*H*Math.sin((y-RY)/(.17*H));
+function leafHit(x,y,ax,ay,ang,L,Wd,bend){
+  const ca=Math.cos(ang*D2R),sa=Math.sin(ang*D2R),dx=x-ax,dy=y-ay,s=(dx*ca-dy*sa)/L;if(s<0||s>1)return null;
+  const v=dx*sa+dy*ca-bend*L*s*s,w=Wd*Math.sin(PI*Math.pow(s,.7))*(1+.07*Math.sin(s*38));if(w<=.3||Math.abs(v)>w)return null;return[s,v/w]}
+function layerB(k,th){const[Rr,n,ph,amp]=LAYERS[k],s=((((th+ph)*n/(2*PI))%1)+1)%1;return[Rr*(1-amp*(1-Math.pow(s,.55))),s]}
+function roseSample(x,y){
+  const dx=x-RX,dy=y-RY;
+  for(const[ax,ay,ang,L,Wd,bend]of SEPALS){const h=leafHit(x,y,RX+ax*RR,RY+ay*RR,ang,L*RR,Wd*RR,bend);if(h)return["sepal",h[0],h[1]]}
+  const ex=dx/RR,ey=dy/(RR*.84),uu=Math.hypot(ex,ey);
+  if(uu<=1.18){const th=Math.atan2(ey,ex),Rth=1+.045*Math.cos(5*th+.7)+.03*Math.cos(8*th+2.1),u=uu/Rth;
+    if(u<=1){if(u<SPIR_R)return["spiral",u/SPIR_R,th];for(let k=LAYERS.length-1;k>=0;k--){const[b]=layerB(k,th);if(u<=b)return["petal",k,u,th]}}}
+  const cx2=dx/(RR*.78),cy2=(dy-RR*.7)/(RR*.74);if(cx2*cx2+cy2*cy2<=1)return["cup",cx2,cy2];
+  const rx=dx/(RR*.2),ry=(dy-RR*1.42)/(RR*.18);if(rx*rx+ry*ry<=1)return["recept",rx,ry];
+  if(y>=HEAD_B-.1*RR&&y<=STEM_Y1){const sx=stemX(y);if(Math.abs(x-sx)<=STEM_HW)return["stem",(x-sx)/STEM_HW,y];
+    for(const[ty,sg]of THORNS){const f=(y-ty)/(.028*H);if(f>=0&&f<=1){const e=(x-sx)*sg-STEM_HW;if(e>=0&&e<=2.6*CW*f)return["thorn",sg]}}
+    for(const[ay,ang,L,Wd,bend]of LEAVES){const ayy=RY+ay*RR,h=leafHit(x,y,stemX(ayy),ayy,ang,L*RR,Wd*RR,bend);if(h)return["leaf",h[0],h[1]]}}
+  return null}
+const rch=I=>RCH[Math.floor(clamp(.2+.8*I)*(RCH.length-.01))],contrast=I=>clamp(.52+(I-.45)*1.45);
+function roseStyle(sm,hs,hs2){
+  const kind=sm[0];
+  if(kind=="spiral"){const[,u,th]=sm,p=u*2.6+th/(2*PI),f=p-Math.floor(p);let I=.26+.62*Math.pow(f,1.3);if(f<.16)I*=.25+f*4.7;I*=.6+.4*u;I*=.74+.52*(.5+.5*Math.cos(th+2.36));I=contrast(clamp(I*(.94+.12*hs)));return[rch(I),RLUT[Math.floor(I*63)]]}
+  if(kind=="petal"){const[,k,u,th]=sm,[b,s]=layerB(k,th),w=u/b;let I=LBASE[k]+.3*w*w;if(w>.88)I+=.34*(w-.88)/.12;
+    const bn=k+1<LAYERS.length?layerB(k+1,th)[0]:SPIR_R,g=u-bn;if(g<.1)I*=.25+7.5*Math.max(0,g);
+    if(s<.16)I*=.4+3.75*s;else if(s>.92)I+=.12;I*=.72+.56*(.5+.5*Math.cos(th+2.36));I=contrast(clamp(I*(.94+.12*hs)));
+    if(hs2>.985&&w>.5)return["*",[1,.72,.66]];return[rch(I),RLUT[Math.floor(I*63)]]}
+  if(kind=="cup"){const[,cx2,cy2]=sm,seam=Math.abs(Math.sin((cx2*1.6+cy2*.4)*PI*1.5));let I=.36+.2*(-cx2)+.08*(-cy2);I*=.55+.45*Math.pow(seam,.6);I*=1-.35*(cx2*cx2+cy2*cy2)*.8;I=contrast(clamp(I*(.9+.2*hs)));return[rch(I),RLUT[Math.floor(I*63)]]}
+  if(kind=="recept")return["@",mix([.06,.2,.08],[.14,.42,.17],clamp(.5-.5*sm[1]))];
+  if(kind=="stem")return[hs<.85?"|":":",mix(GREEN_D,GREEN_L,clamp(.5-.5*sm[1]))];
+  if(kind=="thorn")return[sm[1]>0?">":"<",[.62,.12,.08]];
+  const s=sm[1],v=sm[2];if(Math.abs(v)<.1)return[":",[.22,.62,.28]];
+  if(((s*7-Math.abs(v)*1.5)%1+1)%1<.1&&kind=="leaf")return[":",[.17,.52,.22]];
+  let t_=Math.pow(clamp(1-Math.abs(v)),1.2)*.8+.2*hs;t_*=.8+.4*(.5+.5*v);return["#%&"[Math.floor(hs*3)%3],mix(GREEN_D,GREEN_L,clamp(t_))]}
+const RAWR=[];for(let r=0;r<ROWS;r++){const y=(r+.5)*CH;for(let c=0;c<COLS;c++){const x=(c+.5)*CW,sm=roseSample(x,y);if(sm)RAWR.push([r,c,sm,HS[key(r,c)],HS2[key(r,c)],x,y])}}
+const ROSEMASK=new Set(RAWR.map(e=>key(e[0],e[1]))),EDGE=new Set(),HALO=new Set();
+for(const k of ROSEMASK){const r=Math.floor(k/COLS),c=k%COLS;
+  for(const[dr,dc]of[[1,0],[-1,0],[0,1],[0,-1]])if(!ROSEMASK.has(key(r+dr,c+dc)))EDGE.add(k);
+  for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){const q=key(r+dr,c+dc);if(!ROSEMASK.has(q))HALO.add(q)}}
+const ROSEC=RAWR.map(([r,c,sm,hs,hs2,x,y])=>{const[ch,col]=roseStyle(sm,hs,hs2),kk=clamp((y-TOP_Y)/(STEM_Y1-TOP_Y));
+  return{tk:T_R0+.1+kk*T_FORM+R()*.4,r,c,ch,col,x,y,ed:EDGE.has(key(r,c)),hs}});
+const RP=ROSEC.map(({tk,x,y})=>{const lim=tk-T_BURN-.85,n=bisectR(TBS,lim),src=ENV_SORTED[Math.floor(R()*Math.max(1,n))];
+  let ts=Math.max(T_BURN+src.tb+.1,tk-2.2);ts=Math.min(ts,tk-.75);const dx=x-src.x,dy=y-src.y,dd=Math.hypot(dx,dy)+1e-6;
+  return{ts,tk,sx:src.x,sy:src.y,tx:x,ty:y,nx:-dy/dd,ny:dx/dd,amp:U(-.12,.12)*dd,lift:U(.05,.13)*H,ph:U(0,6.28)}});
+function fpos(f,s){const e=s*s*(3-2*s),sn=Math.sin(PI*s);
+  return[f.sx+(f.tx-f.sx)*e+f.nx*f.amp*sn+3*S*Math.sin(s*13+f.ph)*(1-s),f.sy+(f.ty-f.sy)*e+f.ny*f.amp*sn-f.lift*sn]}
+
+/* ---- fondo de rayos azules, estrellas y motas ---- */
+const NB=720,BGE=[];
+for(let r=0;r<ROWS;r++){const y=(r+.5)*CH;for(let c=0;c<COLS;c++){const k=key(r,c);if(ROSEMASK.has(k))continue;
+  const x=(c+.5)*CW,dx=x-RX,dy=y-RY,a=Math.atan2(dy,dx);BGE.push([r,c,Math.floor((a+PI)/(2*PI)*NB)%NB,Math.hypot(dx,dy)/(.55*H),HALO.has(k)])}}
+const RAYF=new Float32Array(NB),RAYM=new Float32Array(NB),BGRAMP=".:-=+*#";
+function bgTables(tt){for(let i=0;i<NB;i++){const a=-PI+(i+.5)*(2*PI/NB);
+  const r1=Math.pow(.5+.5*Math.sin(a*23+1.6*Math.sin(a*3+tt*.15)+tt*.1),6),r2=Math.pow(.5+.5*Math.sin(a*47-tt*.12+1.5*Math.sin(a*5-tt*.1)),9),r3=Math.pow(.5+.5*Math.sin(a*11+tt*.08),4);
+  RAYF[i]=.55*r1+.5*r2+.2*r3;let mn=0;
+  for(let k=0;k<8;k++){const d=Math.abs((((a-k*PI/4+PI)%(2*PI))+2*PI)%(2*PI)-PI);if(d<.3)mn+=(k%2==0?1:.65)*Math.exp(-Math.pow(d/.045,2))*(.88+.12*Math.sin(tt*.9+k*1.3))}
+  RAYM[i]=mn}}
+const MOTES=Array.from({length:46},()=>[U(0,W),U(0,H),U(.01,.04)*H,U(0,6.28),U(.5,1)]),STARS=[];
+for(let i=0;i<60;i++){const r=Math.floor(R()*ROWS),c=Math.floor(R()*COLS);if(!ROSEMASK.has(key(r,c)))STARS.push([r,c,U(0,6.28),U(.6,2.2)])}
+const LIGHTC=[.55,.75,1],WHITE=[.95,.98,1];
+
+/* ---- el cursor ---- */
+const ARW=[[0,0],[0,.86],[.19,.69],[.31,.99],[.44,.93],[.32,.65],[.58,.65]],PH=.21*H,POLY=ARW.map(([x,y])=>[x*PH,y*PH]);
+function pip(px,py){let ins=false;for(let i=0,j=POLY.length-1;i<POLY.length;j=i++){const[xi,yi]=POLY[i],[xj,yj]=POLY[j];if((yi>py)!=(yj>py)&&px<(xj-xi)*(py-yi)/(yj-yi+1e-9)+xi)ins=!ins}return ins}
+function pdist(px,py){let best=1e9;for(let i=0;i<POLY.length;i++){const[ax,ay]=POLY[i],[bx,by]=POLY[(i+1)%POLY.length],vx=bx-ax,vy=by-ay,L2=vx*vx+vy*vy+1e-9,t=clamp(((px-ax)*vx+(py-ay)*vy)/L2);best=Math.min(best,Math.hypot(px-(ax+vx*t),py-(ay+vy*t)))}return best}
+const CUR_FILL=[],CUR_EDGE=[],CUR_GLOW=[],CUR_SHAD=[],occ=new Set(),NC=Math.floor(.58*PH/CW)+3,NR=Math.floor(PH/CH)+3;
+for(let j=0;j<NR;j++)for(let i=0;i<NC;i++){let cin=0,core=0;
+  for(const sy of[1/6,3/6,5/6])for(const sx of[1/6,3/6,5/6]){const px=(i+sx)*CW,py=(j+sy)*CH;if(pip(px,py)){cin++;if(pdist(px,py)>.9*CW)core++}}
+  const cxm=(i+.5)*CW,cym=(j+.5)*CH,h=((j*7+i*13)%10)/10;
+  if(core>=5){const t=clamp(cym/PH*.85+cxm/(.58*PH)*.15);let col=mix([.52,.22,.97],[1,.42,.74],t);const bev=pdist(cxm,cym)<1.8*CW;if(bev)col=mix(col,[1,.92,1],.2);CUR_FILL.push([j,i,bev?"%":"@",col,h]);occ.add(j*100+i)}
+  else if(cin>=3){CUR_EDGE.push([j,i,h]);occ.add(j*100+i)}
+  else{const d=pdist(cxm,cym);if(d<1.9*CW)CUR_GLOW.push([j,i,1-d/(1.9*CW),h])}}
+for(const k of occ){const j=Math.floor(k/100),i=k%100;if(!occ.has((j+1)*100+i+1))CUR_SHAD.push([j+1,i+1])}
+const TGX=CX-.004*W,TGY=HCY-.015*H;
+function cursorPos(t){const s=clamp((t-T_CUR0)/(T_CUR1-T_CUR0)),k=1-Math.pow(1-s,3.5),u=1-k,p=[[1.1*W,.04*H],[.95*W,.8*H],[.64*W,.78*H],[TGX,TGY]];
+  return[0,1].map(i=>u*u*u*p[0][i]+3*u*u*k*p[1][i]+3*u*k*k*p[2][i]+k*k*k*p[3][i])}
+
+/* ---- estado y cuadro ---- */
+let sparks,smoke,bits,st,HEAT,prev;
+function resetState(){sparks=[];smoke=[];bits=[];st={burst:false,click:false,hot:false};HEAT=Array.from({length:ROWS+2},()=>new Float32Array(COLS));MOTES.forEach(p=>p[1]=U(0,H))}
+resetState();
+const FSET={1:".'",2:":.",3:"^'",4:"^*",5:"*(",6:"(+)",7:"%&",8:"#%",9:"#@",10:"@"};let fr=0;
+const bedK=t=>ease(clamp((t-(T_BURN+.25))/1.2))*(1-ease(clamp((t-(T_BURN+T_SPREAD+.6))/1.6)));
+function fireStep(src){
+  const out=new Map();if(src.size==0&&!st.hot)return out;const last=COLS-1;let any=false;
+  for(let r=0;r<ROWS;r++){const row=HEAT[r],b1=HEAT[r+1],b2=HEAT[r+2];
+    for(let c=0;c<COLS;c++){const q=R();let w=q<.27?c-1:q>.73?c+1:c;if(w<0)w=0;else if(w>last)w=last;
+      const cl=c>0?c-1:0,cr=c<last?c+1:last,v=(b1[w]*2+b1[cl]+b1[cr]+b2[c])*.2-(.03+.062*((q*7)%1));row[c]=v>0?v:0}}
+  for(const[k,v]of src){const r=Math.floor(k/COLS),c=k%COLS;if(v>HEAT[r][c])HEAT[r][c]=v}
+  for(let r=0;r<ROWS;r++){const row=HEAT[r];for(let c=0;c<COLS;c++){const v=row[c];
+    if(v>.1){any=true;const s=FSET[Math.min(10,Math.floor(v*10.5))];out.set(key(r,c),[s[(c*3+r*7+fr)%s.length],LUT[Math.floor(clamp(v)*63)]])}else if(v>.01)any=true}}
+  st.hot=any;return out}
+function ringCells(cx,cy,pad,fn){for(let rr=Math.max(0,Math.floor((cy-pad)/CH));rr<Math.min(ROWS,Math.floor((cy+pad)/CH)+1);rr++)for(let cc=Math.max(0,Math.floor((cx-pad)/CW));cc<Math.min(COLS,Math.floor((cx+pad)/CW)+1);cc++)fn(rr,cc,(cc+.5)*CW,(rr+.5)*CH)}
+function drawCursor(t,nw){
+  const a=clamp((t-T_CUR0)/.3),bt=t-T_BURN;if(a<=0||bt>1.1)return;
+  const[px,py]=cursorPos(t);let c0=Math.floor(px/CW),r0=Math.floor(py/CH);const press=t>=T_CLICK&&t<T_CLICK+.2;if(press){c0++;r0++}
+  const bk=bt>0?clamp(bt):0;
+  if(t>T_CUR0&&t<T_CUR1+.15)for(let q=1;q<=10;q++){const[tx,ty]=cursorPos(t-.05*q),rr=Math.floor(ty/CH),cc=Math.floor(tx/CW);
+    if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS){const v=(1-q/11)*.8;nw.set(key(rr,cc),[q<4?"+":".",[.58*v,.24*v,.95*v]])}}
+  for(const[j,i]of CUR_SHAD){const rr=r0+j,cc=c0+i;if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS&&bk<.5){const u=nw.get(key(rr,cc));nw.set(key(rr,cc),[":",mix(u?u[1]:BG,[.03,.01,.06],.65*a)])}}
+  for(const[j,i,g,h]of CUR_GLOW){const rr=r0+j,cc=c0+i;if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS&&h<.7&&bk<.6){const v=a*g*(1-bk)*.85;nw.set(key(rr,cc),[g>.5?":":".",[.55*v,.18*v,.78*v]])}}
+  const paint=(j,i,ch,col,h)=>{if(h<bk)return;const rr=r0+j,cc=c0+i;if(rr<0||rr>=ROWS||cc<0||cc>=COLS)return;
+    if(press)col=mix(col,[1,.96,1],.55);if(bk>0)col=mix(col,LUT[Math.floor(clamp(.55+.4*(1-h))*63)],clamp(bk*1.6));nw.set(key(rr,cc),[ch,sc(col,a)])};
+  for(const[j,i,h]of CUR_EDGE)paint(j,i,"#",press?[1,1,1]:[.98,.86,1],h);
+  for(const[j,i,ch,col,h]of CUR_FILL)paint(j,i,ch,col,h);
+}
+function drawClick(t,dt,nw){
+  const a=t-T_CLICK;
+  if(!st.click&&a>=0){st.click=true;for(let i=0;i<52;i++){const ang=U(0,2*PI),sp=U(120,560)*S;bits.push([TGX,TGY,Math.cos(ang)*sp,Math.sin(ang)*sp,0,U(.5,1.1)])}}
+  if(a<0||a>1.2)return;
+  for(const[d0,c0,c1]of[[0,[.65,.3,1],[1,.55,.9]],[.13,[.55,.25,.95],[1,.65,.95]],[.26,[.5,.3,1],[1,.85,1]]]){
+    const aa=a-d0;if(aa<0||aa>.9)continue;const k=aa/.9,rad=.02*H+.26*H*(1-Math.pow(1-k,2.2)),th=(1.7-k)*CW,al=Math.pow(1-k,1.2),col=mix(c0,c1,k);
+    ringCells(TGX,TGY,rad+th,(rr,cc,x,y)=>{const q=Math.abs(Math.hypot(x-TGX,y-TGY)-rad)/th;if(q>=1)return;const v=(1-q)*al*1.5;let c2=sc(col,clamp(v));const u=nw.get(key(rr,cc));if(u)c2=mix(u[1],col,clamp(v*.85));
+      nw.set(key(rr,cc),[q<.35?"O":q<.65?"o":".",c2])})}
+  if(a<.55){const k=a/.55,l0=.03*H+.05*H*k,l1=.06*H+.24*H*(1-Math.pow(1-k,2)),steps=Math.floor((l1-l0)/(CW*.9))+1;
+    for(let n=0;n<14;n++){const ang=n*2*PI/14+.2,ca=Math.cos(ang),sa=Math.sin(ang),ch=Math.abs(ca)>.92?"-":Math.abs(sa)>.92?"|":(ca*sa>0?"\\":"/");
+      for(let s=0;s<steps;s++){const f=s/steps,d=l0+(l1-l0)*f,rr=Math.floor((TGY+sa*d)/CH),cc=Math.floor((TGX+ca*d)/CW);
+        if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS)nw.set(key(rr,cc),[ch,sc(mix([1,.9,1],[.7,.35,1],f),clamp((1-k)*(1-.6*f)*1.3))])}}}
+  bits=bits.filter(b=>{b[4]+=dt;if(b[4]>=b[5])return false;b[2]*=1-2*dt;b[3]=b[3]*(1-2*dt)+60*S*dt;b[0]+=b[2]*dt;b[1]+=b[3]*dt;
+    const k=b[4]/b[5],rr=Math.floor(b[1]/CH),cc=Math.floor(b[0]/CW);
+    if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS)nw.set(key(rr,cc),[k<.4?"*":k<.7?"+":".",sc(mix([1,.92,1],[.62,.28,.95],k),1-.5*k)]);return true});
+}
+
+function render(t,dt){
+  fr++;const nw=new Map(),gt=ease((t-T_GLOW)/3.6);
+  if(gt>.003){bgTables(t);
+    for(const[r,c,ab,dn,halo]of BGE){const core=Math.exp(-dn*2.8),glow=Math.exp(-dn*1.3);
+      let I=(.95*core+.16*glow+.62*RAYF[ab]*Math.exp(-dn*1.9)+.85*RAYM[ab]*Math.exp(-dn*1.05))*gt;if(halo)I*=.22;if(I<.05)continue;I=Math.min(I,1.3);
+      nw.set(key(r,c),[BGRAMP[Math.min(BGRAMP.length-1,Math.floor(I*BGRAMP.length*.8))],BLUE[Math.floor(clamp(I)*63)]])}}
+  // estrellas y motas
+  const base=.2+.8*gt;
+  for(const[rr,cc,ph,sp]of STARS){const v=.5+.5*Math.sin(t*sp+ph);if(v>.35){const a=base*(v-.35)/.65;nw.set(key(rr,cc),[v>.9?"*":v>.7?"+":".",sc(mix([.7,.85,1],WHITE,v),.25+.75*a)])}}
+  if(gt>=.02)for(const p of MOTES){p[1]-=p[2]*dt;p[0]+=6*S*Math.sin(t*.8+p[3])*dt;if(p[1]<-4){p[1]=H+4;p[0]=U(0,W)}
+    const rr=Math.floor(p[1]/CH),cc=Math.floor(p[0]/CW);if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS&&!ROSEMASK.has(key(rr,cc))){const v=gt*p[4]*(.5+.5*Math.sin(t*1.7+p[3]));if(v>.12)nw.set(key(rr,cc),[v<.5?".":":",sc(mix(LIGHTC,WHITE,p[4]),.4+.6*v)])}}
+  const tbn=t-T_BURN,pin=clamp(t/T_ENV_IN);
+  for(const s of SHDC){if(tbn-s.tb>=0)continue;const vis=pin*1.3-s.hs*.5;if(vis>0)nw.set(key(s.r,s.c),[s.ch,sc(s.col,Math.min(1,vis*1.6))])}
+  const front=[],src=new Map();
+  for(const e of ENVC){const tau=tbn-e.tb;if(tau>=1.35)continue;const k0=key(e.r,e.c);
+    if(tau<0){const vis=pin*1.3-e.hs*.5;if(vis<=0)continue;const k=Math.min(1,vis*1.6);let col=e.col;
+      if(tbn>0&&tau>-.5){const w=(tau+.5)*2;col=mix(col,[.3,.1,.03],w*.75);if(w>.6)col=mix(col,[1,.38,.05],(w-.6)*1.3)}
+      nw.set(k0,[e.ch,sc(col,k)]);continue}
+    if(tau<.5)src.set(k0,.72+.28*R());else if(tau<.95)src.set(k0,(.45+.15*R())*(1-(tau-.5)/.45));
+    if(tau<.38){const q=tau/.38,T=clamp(.98-.62*q+.14*nz(t*9+e.hs*20));nw.set(k0,[(q<.6?"@#&%":"#%=+")[Math.floor(e.hs2*4)%4],LUT[Math.floor(T*63)]]);front.push([e.x,e.y])}
+    else{const a=1-(tau-.38)/.97;if(e.hs2>Math.pow(a,.7))continue;
+      if(((e.hs*37+t*1.6)%1)>.84-.08*a)nw.set(k0,["*",LUT[Math.floor(clamp(.28+.5*a)*63)]]);else{const kk=.45+.9*a;nw.set(k0,["%#="[Math.floor(e.hs*3)%3],[.13*kk,.07*kk,.05*kk]])}}}
+  // el sello se ilumina cuando el cursor lo toca
+  if(t>=T_CUR1-.3&&t<T_BURN+.02){let mf;
+    if(t<T_CLICK){const k=.28*ease((t-(T_CUR1-.3))/.3)*(.8+.2*Math.sin(t*9));mf=c=>mix(c,[1,.85,1],k)}
+    else if(t<T_CLICK+.2)mf=c=>sc(c,.62);else{const k=.7*(1-clamp((t-T_CLICK-.2)/.15));mf=c=>mix(c,[1,.9,.8],k)}
+    for(const k of SEALC){const v=nw.get(k);if(v)nw.set(k,[v[0],mf(v[1])])}}
+  const bk=bedK(t);
+  if(bk>.01){for(const[rr,cc,shp,hs,top]of BED){const fl=.5+.5*Math.sin(t*6+hs*40),T=clamp(bk*shp*(.25+.45*fl+.2*hs));
+      if(T>.08)nw.set(key(rr,cc),["=%#@"[Math.floor(hs*4)%4],LUT[Math.floor(T*63)]]);if(top)src.set(key(rr,cc),bk*shp*(.5+.38*R()))}
+    for(const[rr,cc,shp,,top]of BED)if(top&&R()<.5*dt*10*bk*shp)front.push([(cc+.5)*CW,(rr+.5)*CH])}
+  for(const[k,v]of fireStep(src))nw.set(k,v);
+  const rim=.65*gt;
+  for(const p of ROSEC){if(t<p.tk)continue;let ch=p.ch,col=p.col;const heat=1-(t-p.tk);
+    if(heat>0){const hh=Math.pow(heat,1.4);col=mix(col,LUT[Math.floor(clamp(.35+.65*hh)*63)],clamp(hh*1.15));if(hh>.5)ch="@"}
+    else if(p.ed&&rim>.01){col=mix(col,[.72,.88,1],rim);if(p.hs>.9&&Math.sin(t*3+p.hs*40)>.85){ch="*";col=[.88,.96,1]}}
+    nw.set(key(p.r,p.c),[ch,col])}
+  for(const f of RP){if(t<f.ts||t>=f.tk)continue;const s=(t-f.ts)/(f.tk-f.ts);
+    for(const[lag,chh,dim]of[[0,"*",1],[.06,"+",.8],[.12,".",.6]]){const ss=s-lag;if(ss<0)break;const[x,y]=fpos(f,ss),rr=Math.floor(y/CH),cc=Math.floor(x/CW);
+      if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS)nw.set(key(rr,cc),[chh,LUT[Math.floor(clamp((.45+.55*s)*dim)*63)]])}}
+  // chispas y humo
+  if(t>=T_BURN&&!st.burst){st.burst=true;for(let i=0;i<150;i++){const a=U(-170,-10)*D2R,sp=U(100,560)*S;sparks.push([IGX,IGY,Math.cos(a)*sp,Math.sin(a)*sp,0,U(.6,1.6),-U(20,120)*S])}}
+  if(front.length&&t<T_FIRE_END){const n=Math.floor(380*dt*Math.min(1,front.length/50)+R());
+    for(let i=0;i<n;i++){const[x,y]=front[Math.floor(R()*front.length)],a=U(-125,-55)*D2R,sp=U(60,360)*S;sparks.push([x,y,Math.cos(a)*sp,Math.sin(a)*sp,0,U(.7,1.9),-U(25,140)*S])}
+    if(R()<22*dt){const[x,y]=front[Math.floor(R()*front.length)];smoke.push([x,y-.05*H,U(-6,6)*S,-U(25,55)*S,0,U(1.8,3.2),U(0,6.28)])}}
+  if(t>T_R0+T_FORM&&gt>.2)for(let i=0,n=Math.floor(6*dt+R());i<n;i++)sparks.push([RX+U(-.9,.9)*RR,RY+U(-.6,.9)*RR,U(-12,12)*S,-U(25,70)*S,0,U(1.2,2.4),-8*S]);
+  if(sparks.length>1600)sparks.splice(0,sparks.length-1600);
+  sparks=sparks.filter(s=>{s[4]+=dt;if(s[4]>=s[5])return false;s[2]=s[2]*(1-1.3*dt)+55*S*Math.sin(s[4]*7+s[5]*20)*dt;s[3]+=s[6]*dt;s[0]+=s[2]*dt;s[1]+=s[3]*dt;
+    const k=1-s[4]/s[5],rr=Math.floor(s[1]/CH),cc=Math.floor(s[0]/CW);if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS)nw.set(key(rr,cc),[k>.55?"*":k>.3?"+":".",LUT[Math.floor(clamp(.15+.85*k)*63)]]);return true});
+  smoke=smoke.filter(s=>{s[4]+=dt;if(s[4]>=s[5])return false;const k=s[4]/s[5];s[0]+=(s[2]+14*S*Math.sin(s[4]*2.2+s[6]))*dt;s[1]+=s[3]*dt;
+    const al=Math.sin(PI*k)*.5,rr=Math.floor(s[1]/CH),cc=Math.floor(s[0]/CW);
+    if(al>.1&&rr>=0&&rr<ROWS&&cc>=0&&cc<COLS){const u=nw.get(key(rr,cc));nw.set(key(rr,cc),[".:;+"[Math.min(3,Math.floor(al*7))],mix(u?u[1]:BG,SMOKE_C,al)])}return true});
+  drawClick(t,dt,nw);drawCursor(t,nw);return nw}
+
+/* ---- dibujo ---- */
+const hexCache=new Map(),LV=40;
+function hexc(c){const a=Math.floor(clamp(c[0])*(LV-.01)),b=Math.floor(clamp(c[1])*(LV-.01)),d=Math.floor(clamp(c[2])*(LV-.01)),k=(a*LV+b)*LV+d;let s=hexCache.get(k);
+  if(!s){s=`rgb(${Math.round(a*255/(LV-1))},${Math.round(b*255/(LV-1))},${Math.round(d*255/(LV-1))})`;hexCache.set(k,s)}return s}
+function draw(nw){
+  ctx.fillStyle=hexc(BG);ctx.fillRect(0,0,W,H);
+  ctx.font='bold 12px Consolas,Menlo,"DejaVu Sans Mono","Courier New",monospace';ctx.textAlign="center";ctx.textBaseline="middle";let last="";
+  for(const[k,[ch,col]]of nw){if(ch==" ")continue;const s=hexc(col);if(s!==last){ctx.fillStyle=s;last=s}
+    ctx.fillText(ch,(k%COLS+.5)*CW,(Math.floor(k/COLS)+.5)*CH+1)}}
+
+/* ---- ciclo principal (30 cuadros por segundo) ---- */
+let T=0,prevT=performance.now(),acc=0;
+function fit(){const k=Math.min(innerWidth/W,innerHeight/H),d=Math.min(3,Math.ceil(k*(devicePixelRatio||1)));cv.width=W*d;cv.height=H*d;cv.style.width=W*k+"px";cv.style.height=H*k+"px";ctx.setTransform(d,0,0,d,0,0)}
+addEventListener("resize",fit);fit();
+const restart=()=>{T=0;resetState()};
+addEventListener("keydown",e=>{if(e.key=="r"||e.key=="R")restart()});cv.addEventListener("dblclick",restart);
+function loop(now){acc+=now-prevT;prevT=now;
+  if(acc>=1000/FPS){const dt=Math.min(acc/1000,.1);acc=0;T+=dt;draw(render(T,dt))}
+  requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>

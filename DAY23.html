@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Árbol de Navidad</title>
+<style>
+html,body{margin:0;height:100%;background:#000}
+body{display:flex;align-items:center;justify-content:center}
+canvas{display:block;width:min(100vw,100vh*805/895);height:auto;aspect-ratio:805/895;touch-action:manipulation}
+</style>
+</head>
+<body>
+<canvas id="c" width="805" height="895"></canvas>
+<script>
+const W=805,H=805,HEADER=90,CW=5,CH=7,COLS=161,ROWS=115;
+const TREE_H=2.5,TREE_R=1.15,BASE_Y=-1.2,TIERS=5,CAM=9,FOCAL=2250*805/900,TILT=.22;
+const ct=Math.cos(TILT),st=Math.sin(TILT),TAU=Math.PI*2;
+const GOLD=[255,205,70],RED=[230,45,50];
+const BAUBLES=[RED,GOLD,[70,130,255],[255,125,190],[255,150,40],[170,90,230]];
+const GIFTS=[
+ [200,1.2,[.55,.42,.5],25,[150,100,210],GOLD,0],[250,1.05,[.42,.55,.42],-15,[60,170,90],RED,.25],
+ [320,1.3,[.6,.4,.5],40,RED,GOLD,.5],[10,1.2,[.45,.35,.45],10,[60,100,230],RED,.75],
+ [80,1.25,[.5,.45,.5],-30,[235,120,40],GOLD,1],[140,1.1,[.38,.3,.38],20,RED,GOLD,1.25]];
+
+function mb(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=mb(7),uni=(a,b)=>a+(b-a)*R();
+const gauss=()=>Math.sqrt(-2*Math.log(1-R()))*Math.cos(TAU*R());
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+
+const treeRadius=h=>{const f=(h*TIERS)%1;return TREE_R*(1-h)*(.62+.38*(1-f))};
+const sphere=(c,r)=>{let x=gauss(),y=gauss(),z=gauss();const n=Math.hypot(x,y,z);return[c[0]+x/n*r,c[1]+y/n*r,c[2]+z/n*r]};
+
+// Nube de puntos
+const P=[],C=[],T=[];
+const add=(p,c,t)=>{P.push(p[0],p[1],p[2]);C.push(c[0],c[1],c[2]);T.push(t)};
+
+for(let i=0;i<34000;i++){
+  const r=1.8*Math.sqrt(R()),a=R()*TAU,s=190+R()*60;
+  add([r*Math.cos(a),BASE_Y-.02,r*Math.sin(a)],[s*.85,s*.93,s],r*.35);
+}
+for(let i=0;i<120;i++){const a=R()*TAU;add([.13*Math.cos(a),BASE_Y+R()*.3,.13*Math.sin(a)],[110,70,40],.2)}
+for(let i=0;i<22000;i++){
+  const h=Math.pow(R(),.85),a=R()*TAU,r=treeRadius(h)*(1-Math.pow(R(),3)*.85),k=R();
+  add([r*Math.cos(a),BASE_Y+h*TREE_H,r*Math.sin(a)],[15+35*k,105+125*k,25+40*k],.4+h*2.8+R()*.25);
+}
+for(let i=0;i<3500;i++){
+  const h=uni(.07,.9),a=h*5.5*TAU,r=treeRadius(h)*1.04,m=uni(.8,1.1);
+  add([r*Math.cos(a),BASE_Y+h*TREE_H+uni(-.02,.02),r*Math.sin(a)],[RED[0]*m,RED[1]*m,RED[2]*m],3.4+(h-.07)*2.2);
+}
+for(let i=0;i<20;i++){
+  const h=uni(.08,.85),a=uni(0,TAU),r=treeRadius(h)*.97,c=[r*Math.cos(a),BASE_Y+h*TREE_H-.03,r*Math.sin(a)];
+  for(let j=0;j<260;j++)add(sphere(c,.1),BAUBLES[i%6],4.6+i*.12);
+}
+{
+  const cy=BASE_Y+TREE_H+.13;let n=0;
+  while(n<800){
+    const x=uni(-1,1),y=uni(-1,1),ang=Math.atan2(y,x),rad=Math.hypot(x,y),q=TAU/5;
+    const d=Math.abs((((ang-Math.PI/2+Math.PI/5)%q)+q)%q-Math.PI/5);
+    if(rad<=1+(.42-1)*d/(Math.PI/5)){add([x*.19,cy+y*.19,uni(-.04,.04)],[255,215,80],4.2);n++}
+  }
+}
+for(const [deg,dist,size,yawd,color,rib,delay] of GIFTS){
+  const a=deg*Math.PI/180,yw=yawd*Math.PI/180,[sx,sy,sz]=size,cs=Math.cos(yw),sn=Math.sin(yw);
+  const base=[dist*Math.cos(a),BASE_Y+sy/2,dist*Math.sin(a)],w=.06*(sx+sz);
+  const rot=p=>[cs*p[0]+sn*p[2]+base[0],p[1]+base[1],-sn*p[0]+cs*p[2]+base[2]];
+  const areas=[sy*sz,sy*sz,sx*sz,sx*sz,sx*sy,sx*sy],tot=areas.reduce((u,v)=>u+v);
+  for(let i=0;i<3200;i++){
+    let r=R()*tot,f=0;while(f<5&&r>=areas[f]){r-=areas[f];f++}
+    const p=[uni(-.5,.5)*sx,uni(-.5,.5)*sy,uni(-.5,.5)*sz],ax=f>>1,sg=f%2?1:-1,nrm=[0,0,0];
+    p[ax]=sg*size[ax]/2;nrm[ax]=sg;
+    const isRib=(Math.abs(p[0])<w&&nrm[0]===0)||(Math.abs(p[2])<w&&nrm[2]===0),c=isRib?rib:color,m=uni(.85,1.1);
+    add(rot(p),[c[0]*m,c[1]*m,c[2]*m],5.4+delay+(p[1]/sy+.5)*.4+(isRib?.35:0));
+  }
+  for(const sg of [-1,1])for(let j=0;j<40;j++)add(rot(sphere([sg*.07,sy/2+.03,0],.055)),rib,6.6+delay);
+}
+
+// Ordenar por tiempo de aparición para mostrar un prefijo en cada fotograma
+const N=T.length,ord=new Uint32Array(N);for(let i=0;i<N;i++)ord[i]=i;
+ord.sort((a,b)=>T[a]-T[b]);
+const PX=new Float32Array(N*3),PC=new Float32Array(N*3),PT=new Float32Array(N),PG=new Uint8Array(N);
+for(let i=0;i<N;i++){
+  const o=ord[i];
+  PX[i*3]=P[o*3];PX[i*3+1]=P[o*3+1];PX[i*3+2]=P[o*3+2];
+  PC[i*3]=clamp(C[o*3],0,255);PC[i*3+1]=clamp(C[o*3+1],0,255);PC[i*3+2]=clamp(C[o*3+2],0,255);
+  PT[i]=T[o];PG[i]=o%10;
+}
+P.length=C.length=T.length=0;
+function countVisible(t){let lo=0,hi=N;while(lo<hi){const m=(lo+hi)>>1;if(PT[m]<=t)lo=m+1;else hi=m}return lo}
+
+// Caracteres 5x7
+const GR={
+"0":[".###.","#...#","#..##","#.#.#","##..#","#...#",".###."],
+"1":["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+"#":[".#.#.",".#.#.","#####",".#.#.","#####",".#.#.",".#.#."],
+"$":["..#..",".####","#.#..",".###.","..#.#","####.","..#.."],
+"%":["##..#","##..#","...#.","..#..",".#...","#..##","#..##"],
+"&":[".##..","#..#.","#.#..",".#...","#.#.#","#..#.",".##.#"],
+"*":[".....","#.#.#",".###.","#####",".###.","#.#.#","....."],
+"+":[".....","..#..","..#..","#####","..#..","..#..","....."],
+"=":[".....",".....","#####",".....","#####",".....","....."],
+"@":[".###.","#...#","#.###","#.#.#","#.###","#....",".###."]};
+const MASKS="01#$%&*+=@".split("").map(k=>Uint8Array.from(GR[k].join("").split("").map(c=>c==="#"?1:0)));
+
+// Nieve
+const NS=380,snow=new Float32Array(NS*3),fall=[],ph=[];
+for(let i=0;i<NS;i++){snow[i*3]=uni(-3,3);snow[i*3+1]=uni(BASE_Y,2.4);snow[i*3+2]=uni(-3,3);fall.push(uni(.25,.7));ph.push(uni(0,6.28))}
+
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+const img=ctx.createImageData(W,H),u32=new Uint32Array(img.data.buffer);
+const zb=new Float32Array(COLS*ROWS),ib=new Int32Array(COLS*ROWS);
+
+function render(t,angle){
+  u32.fill(0xFF000000);zb.fill(-1e9);
+  const ca=Math.cos(angle),sa=Math.sin(angle),nv=countVisible(t);
+  for(let i=0;i<nv;i++){
+    const x=PX[i*3],y=PX[i*3+1],z=PX[i*3+2];
+    const xr=ca*x+sa*z,zr=-sa*x+ca*z,y2=y*ct-zr*st,z2=y*st+zr*ct,k=FOCAL/(CAM-z2);
+    const cx=Math.floor((W/2+xr*k)/CW),cy=Math.floor((H/2-y2*k)/CH);
+    if(cx<0||cx>=COLS||cy<0||cy>=ROWS)continue;
+    const c=cy*COLS+cx;
+    if(z2>zb[c]){zb[c]=z2;ib[c]=i}
+  }
+  for(let c=0;c<COLS*ROWS;c++){
+    const z=zb[c];if(z<-1e8)continue;
+    const i=ib[c],sh=clamp(.45+.55*(z+2.2)/4.4,.45,1);
+    const r=(PC[i*3]*sh)|0,g=(PC[i*3+1]*sh)|0,b=(PC[i*3+2]*sh)|0;
+    const on=0xFF000000|(b<<16)|(g<<8)|r,off=0xFF000000|(((b*97)>>8)<<16)|(((g*97)>>8)<<8)|((r*97)>>8);
+    const mk=MASKS[PG[i]],x0=(c%COLS)*CW,y0=((c/COLS)|0)*CH;
+    for(let yy=0;yy<CH;yy++){let o=(y0+yy)*W+x0;for(let xx=0;xx<CW;xx++)u32[o++]=mk[yy*CW+xx]?on:off}
+  }
+  const sc=Math.cos(angle),ss=Math.sin(angle);
+  for(let i=0;i<NS;i++){
+    const x=snow[i*3],y=snow[i*3+1],z=snow[i*3+2];
+    const xr=sc*x+ss*z,zr=-ss*x+sc*z,y2=y*ct-zr*st,z2=y*st+zr*ct,k=FOCAL/(CAM-z2);
+    const X=Math.trunc(W/2+xr*k),Y=Math.trunc(H/2-y2*k),v=(255*clamp(.5+.5*(z2+2.2)/4.4,.5,1))|0;
+    const col=0xFF000000|(v<<16)|(v<<8)|v;
+    for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const px=X+dx,py=Y+dy;if(px>=0&&px<W&&py>=0&&py<H)u32[py*W+px]=col}
+  }
+  ctx.putImageData(img,0,HEADER);
+}
+function header(){
+  ctx.fillStyle="#000";ctx.fillRect(0,0,W,HEADER);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillStyle="#fff";ctx.font='bold 15px Georgia,serif';
+  ctx.fillText("Se acerca la Navidad y tú eres el mejor regalo que la vida me pudo dar",W/2,30,W-40);
+  ctx.fillStyle="#ff4650";ctx.font='bold 22px Georgia,serif';
+  ctx.fillText("Feliz dia Beffita ♥",W/2,64);
+}
+
+let t=0,angle=0,paused=false,last=performance.now();
+function frame(now){
+  const dt=paused?0:Math.min((now-last)/1000,.1);last=now;
+  t+=dt;angle+=dt*.5;
+  for(let i=0;i<NS;i++){
+    snow[i*3+1]-=fall[i]*dt;snow[i*3]+=Math.sin(t*1.3+ph[i])*.15*dt;
+    if(snow[i*3+1]<BASE_Y){snow[i*3+1]=2.4;snow[i*3]=uni(-3,3)}
+  }
+  render(t,angle);header();
+  requestAnimationFrame(frame);
+}
+addEventListener("keydown",e=>{
+  if(e.code==="Space"){e.preventDefault();paused=!paused}
+  else if(e.key==="r"||e.key==="R")t=0;
+});
+let tapAt=0;
+cv.addEventListener("click",()=>{const n=performance.now();if(n-tapAt<350)t=0;else paused=!paused;tapAt=n});
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

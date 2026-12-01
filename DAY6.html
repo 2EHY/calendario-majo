@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII Snow Globe</title>
+<style>
+html,body{margin:0;height:100%;background:#04060c;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+canvas{max-width:100vw;max-height:100vh;object-fit:contain}
+#hud{position:fixed;left:14px;bottom:12px;font:13px/1.5 Consolas,Menlo,monospace;color:#6c7684;background:rgba(4,6,12,.7);padding:8px 12px;white-space:pre}
+#t{position:fixed;right:18px;top:14px;font:14px Consolas,Menlo,monospace;color:#96d2ff}
+</style></head><body>
+<canvas id="c"></canvas><div id="hud"></div><div id="t"></div>
+<script>
+const COLS=112,ROWS=104,CW=7,CH=10,W=COLS*CW,H=ROWS*CH,ASP=W/H,ZOOM=3.5,TAU=Math.PI*2;
+const T_LIGHTS=10.8,T_SMOKE=11.2,T_SHAKE=12.6,SHAKE_EVERY=16,T_MSG=14.6,MESSAGE="L E T   I T   S N O W";
+const cv=document.getElementById('c');cv.width=W;cv.height=H;
+const g=cv.getContext('2d');
+const gc=document.createElement('canvas');gc.width=W/5;gc.height=H/5;const gg=gc.getContext('2d');
+const sm=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)},clip=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+let seed=7;const rnd=()=>{seed=seed*16807%2147483647;return(seed-1)/2147483646};
+const fib=n=>{const o=[];for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),th=Math.PI*(3-Math.sqrt(5))*(i+.5);o.push([r*Math.cos(th),y,r*Math.sin(th)])}return o};
+const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+const mix=(a,b,u)=>a.map((v,i)=>v+(b[i]-v)*u);
+const WHITE=[1,.98,.95],SNOWC=[.8,.88,1],WARM=[1,.68,.3],GOLD=[1,.78,.32],GLASSC=[.62,.84,1],NIGHT=[.22,.3,.52],WOOD=[.6,.37,.19],RED=[.95,.13,.13],GREEN=[.2,.75,.35];
+const BULBC=[[1,.84,.45],[.95,.2,.18],[.25,.85,.4],[.3,.55,1],[1,.64,.08]];
+// parts: 0 snow, 1 solid, 2 pane, 3 needles, 4 brass, 5 bulb
+const POOLS={1:["1il!;:","rtfjcvxz=+","aeoun0{}[]<>","08B$#&%Q"],0:[".",".:",":::.","::*:"],3:[":;^","^v*x","x%*&v","%&#W"],4:[":","=+","%&","@#"]};
+const PTS=[];
+const add=(p,n,c,pt,ap,bl=1,gl='')=>PTS.push({p,n:norm(n),c,pt,ap,bl,gl,wm:0});
+// ---- the world
+const FLOOR_Y=-.42,R_IN=.985,RHO=Math.sqrt(R_IN*R_IN-FLOOR_Y*FLOOR_Y),BASE_Y=-1.32;
+const HALF_W=.5,HALF_D=.34,LOG_R=.036,STEP=.066,CZ=-.1,EXT=.075,RIDGE=.31,EAVE_Y=-.01,EAVE_Z=HALF_D+.1,DROP=RIDGE-EAVE_Y,ROOF_X=HALF_W+EXT+.04,CHX=.25,CHZ=-.14,CHH=.058,CHT=RIDGE+.17;
+// stand
+{const prof=[[.556,-.828],[.6,-.842],[.606,-.9],[.578,-.935],[.59,-.958],[.628,-.972],[.632,-1.018],[.664,-1.04],[.735,-1.17],[.768,-1.268],[.772,BASE_Y]];
+ for(let k=0;k<9000;k++){const s=rnd()*(prof.length-1),i=Math.min(prof.length-2,Math.floor(s)),u=s-i,r=prof[i][0]+(prof[i+1][0]-prof[i][0])*u,y=prof[i][1]+(prof[i+1][1]-prof[i][1])*u;if(rnd()>r/.8)continue;
+  const dr=prof[i+1][0]-prof[i][0],dy=prof[i+1][1]-prof[i][1],l=Math.hypot(dr,dy),nr=-dy/l,ny=dr/l,ph=rnd()*TAU,band=y<-.97&&y>-1.02,gr=.85+.15*Math.sin(y*260+2*Math.sin(ph*3)),ap=.2+1.4*(y-BASE_Y)/(prof[0][1]-BASE_Y);
+  add([Math.cos(ph)*r,y,Math.sin(ph)*r],[Math.cos(ph)*nr,ny,Math.sin(ph)*nr],band?GOLD:[.42*gr,.22*gr,.11*gr],band?4:1,ap)}}
+// snow packed inside the glass, and the snowy floor with drifts
+for(const p of fib(20000)){const q=p.map(v=>v*R_IN);if(q[1]<FLOOR_Y+.004&&q[1]>-.95)add(q,q,SNOWC.map(v=>v*.9),0,2.6+.8*(q[1]+.95)/(FLOOR_Y+.95),1.1*(.88+.12*Math.sin(q[1]*80)))}
+const hgt=(x,z)=>.01*Math.sin(5*x+1.3)*Math.cos(4*z-.5)+.006*Math.sin(11*x+7*z)+.02*sm((Math.hypot(x,z)-.72)/.18);
+const GROUND=[];
+for(let x=-RHO;x<RHO;x+=.016)for(let z=-RHO;z<RHO;z+=.03){const xx=x+(rnd()-.5)*.012,zz=z+(rnd()-.5)*.02,rho=Math.hypot(xx,zz);if(rho>RHO-.004||(Math.abs(xx)<HALF_W&&Math.abs(zz-CZ)<HALF_D))continue;
+ const e=.001,n=[-(hgt(xx+e,zz)-hgt(xx-e,zz))/(2*e),1,-(hgt(xx,zz+e)-hgt(xx,zz-e))/(2*e)];
+ add([xx,FLOOR_Y+hgt(xx,zz),zz],n,SNOWC,0,3.2+.8*(1-rho/RHO)+.08*rnd());GROUND.push(PTS[PTS.length-1])}
+// cabin
+const WALL={f:{c:[0,0,HALF_D+CZ],a:[1,0,0],o:[0,0,1],h:HALF_W},r:{c:[HALF_W,0,CZ],a:[0,0,-1],o:[1,0,0],h:HALF_D},b:{c:[0,0,-HALF_D+CZ],a:[-1,0,0],o:[0,0,-1],h:HALF_W},l:{c:[-HALF_W,0,CZ],a:[0,0,1],o:[-1,0,0],h:HALF_D}};
+const wy=[FLOOR_Y+.15,FLOOR_Y+.31];
+const OPEN=[['f',-.09,.09,FLOOR_Y-.05,FLOOR_Y+.33,1],['f',.22,.38,...wy,0],['f',-.38,-.22,...wy,0],['r',-.08,.08,...wy,0],['b',.18,.34,...wy,0],['b',-.34,-.18,...wy,0],['l',-.08,.08,...wy,0]];
+const onWall=(w,a,y,o)=>{const W_=WALL[w];return[W_.c[0]+a*W_.a[0]+o*W_.o[0],y,W_.c[2]+a*W_.a[2]+o*W_.o[2]]};
+{const logs=[];for(let k=0;k<11;k++)for(const w of'frbl'){const side=w==='r'||w==='l',y0=FLOOR_Y+.6*LOG_R+(k+.5*side)*STEP;
+  if(!side&&k<7)logs.push([w,y0,WALL[w].h+EXT]);else if(side&&k<6)logs.push([w,y0,WALL[w].h+EXT]);
+  else if(side){const hl=(RIDGE-y0-LOG_R)/DROP*EAVE_Z-.01;if(hl>.07)logs.push([w,y0,hl])}}
+ logs.forEach(([w,y0,hl],i)=>{const t0=4+i*3.2/(logs.length-1),W_=WALL[w],m=Math.floor(2*hl*TAU*LOG_R*1700),dir=i%2?-1:1;
+  for(let j=0;j<m;j++){const a=(rnd()*2-1)*hl,ph=rnd()*TAU,so=[Math.cos(ph)*W_.o[0],Math.sin(ph),Math.cos(ph)*W_.o[2]],p=[W_.c[0]+a*W_.a[0]+LOG_R*so[0],y0+LOG_R*so[1],W_.c[2]+a*W_.a[2]+LOG_R*so[2]];
+   if(OPEN.some(o=>o[0]===w&&a>o[1]&&a<o[2]&&p[1]>o[3]&&p[1]<o[4]))continue;
+   const k2=.86+.22*rnd();add(p,so,WOOD.map(v=>v*k2),1,t0+.42*(dir*a+hl)/(2*hl),.8+.2*Math.sin(a*70+3*ph+i)**2,'=')}})}
+const WIN=[];
+for(const[w,a0,a1,b0,b1,door]of OPEN){const o=WALL[w].o,c=onWall(w,(a0+a1)/2,(b0+b1)/2,0);
+ for(let a=a0;a<a1;a+=.007)for(let y=Math.max(b0,FLOOR_Y+.004);y<b1;y+=.01){
+  const mu=Math.abs(a-(a0+a1)/2)<.011,mv=Math.abs(y-(b0+b1)/2)<.011;
+  add(onWall(w,a,y,-.002),o,door?[.5,.3,.15]:NIGHT,door?1:2,door?7.2:6.8,door?.85:1,door?'|':(mu&&mv?'+':mu?'|':mv?'-':'#'))}
+ if(!door)WIN.push({c,a:WALL[w].a,o,half:(a1-a0)/2})}
+for(const[sx,sy]of[[0,0]])0;
+// roof: boards from the eaves up, then snow that settles after the first shake
+for(const s of[1,-1]){const nrm=[0,EAVE_Z,s*DROP];
+ for(let u=-ROOF_X;u<ROOF_X;u+=.016)for(let v=0;v<1;v+=.03){const p=[u,RIDGE-DROP*v+.025,s*v*EAVE_Z+CZ],bd=.8+.2*(((u+ROOF_X)/.05)%1>.14);
+  add(p,nrm,[.7*bd,.26*bd,.18*bd],1,7.4+.85*(1-v),1,'^');
+  if(!(Math.abs(u-CHX)<CHH+.006&&Math.abs(s*v*EAVE_Z-CHZ)<CHH+.006)){const patch=.5+.5*Math.sin(u*17+v*5*s)*Math.sin(v*11-u*7);
+   add([p[0],p[1]+.02*(1+.4*Math.sin(u*31)),p[2]+0],nrm,SNOWC,0,T_SHAKE-.5+7*(.55*rnd()+.45*patch))}}}
+// chimney
+{const bot=RIDGE-DROP*(Math.abs(CHZ)+CHH)/EAVE_Z+.005;
+ for(const[nx,nz]of[[1,0],[-1,0],[0,1],[0,-1]])for(let a=-CHH;a<CHH;a+=.008)for(let y=bot;y<CHT;y+=.008){const c=(y-bot)/.032,j=c%1<.18||((a/.04+.5*(Math.floor(c)%2))%1+1)%1<.12;
+  add([CHX+nx*CHH+nz*a,y,CHZ+CZ+nz*CHH-nx*a],[nx,0,nz],[.64,.6,.57],1,8+.8*(y-bot)/(CHT-bot),j?.7:.9,c%1<.18?'_':j?'|':'#')}
+ for(let x=-CHH;x<CHH;x+=.005)for(let z=-CHH;z<CHH;z+=.005){const hole=Math.abs(x)<CHH-.014&&Math.abs(z)<CHH-.014;add([CHX+x,CHT+(hole?-.01:.006),CHZ+CZ+z],[0,1,0],hole?[.12,.1,.1]:SNOWC,hole?1:0,hole?8.8:T_SHAKE+5*rnd(),hole?.4:1)}}
+// fairy lights along the eaves
+for(const s of[1,-1])for(let x0=-ROOF_X+.02;x0<ROOF_X-.01;x0+=.048){const c=[x0,EAVE_Y-.012-.024*Math.abs(Math.sin(Math.PI*(x0+ROOF_X)/.192)),s*(EAVE_Z+.01)+CZ],col=BULBC[Math.floor(rnd()*5)],ap=11+1.3*rnd();
+ for(const q of fib(5))add([c[0]+q[0]*.011,c[1]+q[1]*.011,c[2]+q[2]*.011],q,col,5,ap,1,'o')}
+// pines
+const pine=(cx,cz,h,t0)=>{const k=h/2.34;for(let i=0;i<14;i++){const y=-.9+i*.16,R=.93*clip((1.22-y)/2.14,0,1)**.92+.07;
+ for(let j=0;j<150;j++){const a=rnd()*TAU,s=rnd()**.65,L=R*s,sd=(.03+.1*s)*(rnd()-.5)*2,x=Math.cos(a)*L-Math.sin(a)*sd,z=Math.sin(a)*L+Math.cos(a)*sd,yy=y+.06*L-.2*L*L,gr=rnd(),snow=s>.5&&rnd()<.08;
+  add([cx+.72*k*x,FLOOR_Y+k*(yy+1.12),cz+.72*k*z],[Math.cos(a)*.75,.55,Math.sin(a)*.75],snow?SNOWC:[.1+.1*gr,.46+.34*gr,.2+.14*gr],snow?0:3,t0+.8*clip((y+1.12)/2.34)+.3*s,(.3+.7*s**1.3)*(.75+.35*rnd()))}}
+ for(let j=0;j<120;j++){const y=-.9+2*rnd(),r=.6*(.93*clip((1.22-y)/2.14,0,1)**.92),p=rnd()*TAU;add([cx+.72*k*Math.cos(p)*r,FLOOR_Y+k*(y+1.12),cz+.72*k*Math.sin(p)*r],[Math.cos(p),.3,Math.sin(p)],[.08,.36,.16],3,t0+.8*clip((y+1.12)/2.34),.7)}};
+pine(.74,.04,.5,8.2);pine(-.74,-.1,.44,8.45);
+// snowman
+{const S=[-.42,FLOOR_Y,.64],r=[.1,.074,.054],c0=[S[0],S[1]+.09,S[2]],c1=[S[0],c0[1]+r[0]*.75+r[1]*.85,S[2]],c2=[S[0],c1[1]+r[1]*.8+r[2]*.85,S[2]],cs=[c0,c1,c2],F=norm([.35,0,1]);
+ cs.forEach((c,j)=>{for(const q of fib(Math.floor(12000*r[j]*r[j]*12.566)))add([c[0]+q[0]*r[j],c[1]+q[1]*r[j],c[2]+q[2]*r[j]],q,[.92,.95,1],1,9.6+.2*j)});
+ for(const sg of[-1,1])add([c2[0]+r[2]*(F[0]+.38*sg*.94),c2[1]+r[2]*.3,c2[2]+r[2]*F[2]],F,[.2,.2,.24],1,10.2,1,'o');
+ for(let i=0;i<6;i++)add([c2[0]+F[0]*r[2]*(.95+i*.16),c2[1],c2[2]+F[2]*r[2]*(.95+i*.16)],F,[1,.5,.12],1,10.3,1,'>');
+ for(const y of[.25,-.15])add([c1[0]+F[0]*r[1],c1[1]+y*r[1],c1[2]+F[2]*r[1]],F,[.2,.2,.24],1,10.2,1,'o');
+ for(let i=0;i<500;i++){const a=rnd()*TAU;add([c1[0]+Math.cos(a)*.052,c1[1]+r[1]*.78,c1[2]+Math.sin(a)*.052],[Math.cos(a),.5,Math.sin(a)],RED,1,10.2)}
+ for(let i=0;i<700;i++){const a=rnd()*TAU,h=rnd()*.062,band=h>.01&&h<.02,cr=[c2[0],c2[1]+r[2]*.8,c2[2]];add([cr[0]+Math.cos(a)*.038,cr[1]+h,cr[2]+Math.sin(a)*.038],[Math.cos(a),0,Math.sin(a)],band?RED:[.13,.13,.16],1,10.3)}
+ for(let i=0;i<500;i++){const a=rnd()*TAU,q=Math.sqrt(rnd()),cr=[c2[0],c2[1]+r[2]*.8,c2[2]];add([cr[0]+Math.cos(a)*q*.064,cr[1],cr[2]+Math.sin(a)*q*.064],[0,1,0],[.13,.13,.16],1,10.3)}
+ for(const sg of[-1,1])for(let i=0;i<14;i++){const u=i/13;add([c1[0]+sg*(r[1]*.95+.1*u),c1[1]+.07*u,c1[2]],[0,1,0],[.55,.34,.18],1,10.4,1,'-')}}
+PTS.sort((a,b)=>a.ap-b.ap);
+// warm light from the windows on the snow around the cabin
+for(const p of GROUND)for(const w of WIN){const rel=[p.p[0]-w.c[0],p.p[1],p.p[2]-w.c[2]],d=rel[0]*w.o[0]+rel[2]*w.o[2]-LOG_R,sd=Math.abs(rel[0]*w.a[0]+rel[2]*w.a[2]),half=w.half*(1+1.6*Math.max(d,0)/.3)+.01;
+ p.wm+=sm(d/.03)*(1-sm((d-.1)/.24))*(1-sm((sd-half)/.03))}
+const NP=PTS.length,PX=new Float32Array(NP),PY=new Float32Array(NP),PZ=new Float32Array(NP),AP=new Float32Array(NP);
+PTS.forEach((p,i)=>{PX[i]=p.p[0];PY[i]=p.p[1];PZ[i]=p.p[2];AP[i]=p.ap});
+// ---- camera
+const EYE=[0,.65,5],TG=[0,-.3,0],FWD=norm(TG.map((v,i)=>v-EYE[i])),RIGHT=norm([FWD[2]*-1*-1*0+(-FWD[2]),0,FWD[0]]),UPC=[RIGHT[1]*FWD[2]-RIGHT[2]*FWD[1],RIGHT[2]*FWD[0]-RIGHT[0]*FWD[2],RIGHT[0]*FWD[1]-RIGHT[1]*FWD[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const KEY=norm([-.5,.7,.45]),VIEW=norm(EYE.map((v,i)=>v-TG[i])),HALFV=norm(KEY.map((v,i)=>v+VIEW[i]));
+const toCam=(x,y,z)=>{const d=[x-EYE[0],y-EYE[1],z-EYE[2]];return[dot(RIGHT,d),dot(UPC,d),dot(FWD,d)]};
+const proj=(x,y,z)=>{const c=toCam(x,y,z),zz=Math.max(c[2],.2);return[(.5+c[0]/zz*ZOOM*.5)*COLS,(.5-c[1]/zz*ZOOM*.5*ASP)*ROWS,c[2]]};
+// motion
+const SPIN=.22;
+const yawAt=t=>t<14.4?SPIN*(t-T_LIGHTS):t<18?SPIN*(14.4-T_LIGHTS)-SPIN*(t-14.4):t<20.5?0:SPIN*(t-20.5);
+let cy_=1,sy_=0,ct_=1,st_=0;
+const setPose=t=>{const y=yawAt(t);cy_=Math.cos(y);sy_=Math.sin(y);const a=t<T_SHAKE?null:(t-T_SHAKE)%SHAKE_EVERY,tl=a===null?0:.11*Math.sin(TAU*1.6*a)*Math.exp(-1.9*a)*sm(a/.06);ct_=Math.cos(tl);st_=Math.sin(tl);return y};
+const world=(x,y,z)=>{const wx=cy_*x+sy_*z,wz=-sy_*x+cy_*z,yy=y-BASE_Y;return[ct_*wx-st_*yy,st_*wx+ct_*yy+BASE_Y,wz]};
+const worldN=n=>{const wx=cy_*n[0]+sy_*n[2],wz=-sy_*n[0]+cy_*n[2];return[ct_*wx-st_*n[1],st_*wx+ct_*n[1],wz]};
+// buffers
+const N=COLS*ROWS,CHs=new Array(N),COLs=new Array(N),zb=new Float32Array(N),ib=new Int32Array(N);
+const put=(c,r,ch,rgb,k=1)=>{c=Math.floor(c);r=Math.floor(r);if(c<0||c>=COLS||r<0||r>=ROWS)return;const i=r*COLS+c;CHs[i]=ch;COLs[i]=[rgb[0]*k,rgb[1]*k,rgb[2]*k]};
+const hashc=(c,r)=>(r*7919+c*104729)%9973;
+const flare=(cy,cx,reach,rgb,str)=>{cy=Math.floor(cy);cx=Math.floor(cx);for(let d=1;d<=reach;d++){const f=(1-d/(reach+1))*str;for(const[dy,dx,ch]of[[0,1,'-'],[0,-1,'-'],[1,0,'|'],[-1,0,'|']])put(cx+dx*d*(dy?1:2),cy+dy*d,ch,rgb,f);if(d<=reach/2)for(const[dy,dx,ch]of[[1,1,'\\'],[-1,-1,'\\'],[1,-1,'/'],[-1,1,'/']])put(cx+dx*d,cy+dy*d,ch,rgb,f*.7)}put(cx,cy,'*',rgb,Math.min(1.3,1.3*str))};
+const slopeCh=(dx,dy)=>{const a=((Math.atan2(dy,dx)*57.3)%180+180)%180;return a<25||a>155?'-':a<72?'/':a<108?'|':'\\'};
+// ground and stars (the camera never moves)
+const GR=new Array(N).fill(null),SKYS=[];
+for(let i=0;i<14000;i++){const d=1/(1/16+rnd()*(1/1.4-1/16)),x=(rnd()-.5)*d*.62,p=proj(x,BASE_Y+.01*(rnd()-.5)*2,EYE[2]-d);if(p[0]<0||p[0]>=COLS||p[1]<0||p[1]>=ROWS)continue;
+ const L=(.16+.28*rnd())*(.55+.45*Math.exp(-d/9))+.35*Math.exp(-(x*x+(EYE[2]-d)**2)/2),idx=Math.floor(p[1])*COLS+Math.floor(p[0]);if(!GR[idx]||GR[idx].z>d)GR[idx]={L,z:d}}
+const HORIZON=Math.floor(proj(0,BASE_Y,EYE[2]-60)[1]);
+for(let i=0;i<320;i++)SKYS.push([Math.floor(rnd()*COLS),Math.floor(rnd()*Math.max(HORIZON-1,1)),rnd()]);
+// cell rays for the glass
+const RX=new Float32Array(N),RY=new Float32Array(N),RZ=new Float32Array(N);
+for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){const x=((c+.5)/COLS-.5)*2/ZOOM,y=(.5-(r+.5)/ROWS)*2/(ZOOM*ASP),l=Math.hypot(x,y,1),i=r*COLS+c;RX[i]=x/l;RY[i]=y/l;RZ[i]=1/l}
+// flakes
+const CALM=[...Array(150)].map(()=>[rnd(),rnd(),rnd(),rnd(),rnd()]),SHK=[...Array(700)].map(()=>[rnd(),rnd(),rnd(),rnd(),rnd(),rnd()]),OUT=[...Array(900)].map(()=>[rnd(),rnd(),rnd(),rnd(),rnd()]);
+const inGlobe=(a,rf,y)=>{const r=rf*Math.sqrt(Math.max(0,.8836-y*y));return[Math.cos(a)*r,y,Math.sin(a)*r]};
+function frame(t){
+ const yaw=setPose(t),lit=sm((t-T_LIGHTS)/.4),nv=(()=>{let lo=0,hi=NP;while(lo<hi){const m=(lo+hi)>>1;if(AP[m]<=t)lo=m+1;else hi=m}return lo})();
+ zb.fill(1e9);ib.fill(-1);CHs.fill(' ');
+ const r0=RIGHT,u0=UPC,f0=FWD;
+ for(let i=0;i<nv;i++){const x=PX[i],y=PY[i],z=PZ[i],wx=cy_*x+sy_*z,wz=-sy_*x+cy_*z,yy=y-BASE_Y,tx=ct_*wx-st_*yy,ty=st_*wx+ct_*yy+BASE_Y,dx=tx-EYE[0],dy=ty-EYE[1],dz=wz-EYE[2],cz=f0[0]*dx+f0[1]*dy+f0[2]*dz;
+  if(cz<.3)continue;const cx=r0[0]*dx+r0[1]*dy+r0[2]*dz,cy=u0[0]*dx+u0[1]*dy+u0[2]*dz,c=Math.floor((.5+cx/cz*ZOOM*.5)*COLS),r=Math.floor((.5-cy/cz*ZOOM*.5*ASP)*ROWS);
+  if(c<0||c>=COLS||r<0||r>=ROWS)continue;const k=r*COLS+c;if(cz<zb[k]){zb[k]=cz;ib[k]=i}}
+ for(let k=0;k<N;k++){const i=ib[k];if(i<0)continue;const p=PTS[i],n=worldN(p.n),df=clip(dot(n,KEY)),sh=clip(dot(n,HALFV));let rgb=p.c,L=p.bl*(.4+.75*df),age=t-p.ap,h=hashc(k%COLS,(k/COLS)|0),gl=p.gl;
+  if(p.pt===4)L+=.9*sh**16;
+  if(p.pt===2){const fire=.85+.1*Math.sin(t*7.1+h%7)+.06*Math.sin(t*17.3+h%5);if(gl==='#'||gl==='+'||gl==='|'||gl==='-'){}rgb=mix(NIGHT,WARM,lit);L=(.55)*(1-lit)+(1.05+.25*fire)*lit;if(gl!=='#'){rgb=[.5,.3,.16];L=.8}}
+  if(p.pt===5){const ph=(i%97)*2.4,tw=(.6+.6*clip(Math.sin(t*(1.5+ph%2)+ph*7))**2)*sm(age/.3);L=tw;gl=tw>1?'@':tw>.8?'O':'o'}
+  if(p.wm>0&&lit>0){const w=p.wm*lit;L+=.65*w;rgb=mix(rgb,WARM,clip(1.1*w,0,.8))}
+  const f=Math.pow(clip(1-age/.6),2);if(f>0){rgb=mix(rgb,WHITE,.6*f);L+=.5*f}
+  const lv=clip(Math.floor(L*3),0,3),ch=gl||(()=>{const pl=POOLS[p.pt===2?1:p.pt][lv];return pl[(h+Math.floor(t*1.5+h%11))%pl.length]})();
+  CHs[k]=ch;COLs[k]=rgb.map(v=>v*Math.min(1.4,clip(.45+.55*L/.9,.45,1)))}
+ // ground, stars
+ const cen=world(0,0,0),cc=toCam(cen[0],cen[1],cen[2]),cd=dot(cc,cc),hit=new Uint8Array(N);
+ for(let k=0;k<N;k++){const b=RX[k]*cc[0]+RY[k]*cc[1]+RZ[k]*cc[2];hit[k]=b*b-(cd-1)>0?1:0}
+ for(let k=0;k<N;k++)if(CHs[k]===' '&&!hit[k]&&GR[k]){const L=GR[k].L,ch=["."," -.","--=","=-"][clip(Math.floor(L*3.3),0,3)];put(k%COLS,(k/COLS)|0,ch[hashc(k%COLS,(k/COLS)|0)%ch.length],[.66,.74,.88],clip(.25+.75*L)*sm(t/.8))}
+ for(const[c,r,s]of SKYS){const k=r*COLS+c;if(CHs[k]!==' '||hit[k])continue;const tw=.12+.6*clip(Math.sin(t*(1+2*s)+s*50))**4;put(c,r,tw<.35?'.':tw<.6?'+':'*',WHITE,tw)}
+ // dots: flakes and smoke, hidden behind solids
+ let nf=0;const dots=(x,y,z,ch,rgb,k,depth)=>{if(k<.05)return;const p=proj(x,y,z);if(p[2]<=.3)return;const c=Math.floor(p[0]),r=Math.floor(p[1]);if(c<0||c>=COLS||r<0||r>=ROWS)return;if(p[2]<depth[r*COLS+c]){put(c,r,ch,rgb,k);nf++}};
+ const FL=[.86,.93,1];
+ if(t>4){const top=.88,span=top-FLOOR_Y;for(const c of CALM){const fall=(t*(.045+.06*c[2])+c[3]*span)%span,p=inGlobe(c[0]*TAU+.3*Math.sin(.4*t+c[4]*TAU),.95*Math.sqrt(c[1]),top-fall),w=world(...p);
+  dots(w[0],w[1],w[2],c[2]<.4?'.':c[2]<.7?'+':'*',FL,(.3+.6*c[2]**2)*sm(fall/.12)*sm((span-fall)/.04)*sm((t-4)/1),zb)}}
+ if(t>=T_SHAKE){const a=(t-T_SHAKE)%SHAKE_EVERY;for(const s of SHK){const lift=.35+.45*s[5],peak=FLOOR_Y+.08+(.84-FLOOR_Y-.08)*s[1]**.8,v=.045+.085*s[2],rise=1-Math.pow(1-clip(a/lift),3),y=a<lift?FLOOR_Y+(peak-FLOOR_Y)*rise:peak-v*(a-lift),
+  ang=s[0]*TAU+5.5*(1-Math.exp(-a/1.2))*(.6+.6*s[4])+.25*Math.sin(.7*a+s[3]*TAU),rf=clip(.22+.74*s[3]+.08*Math.sin(1.3*a+s[4]*9),0,.98),p=inGlobe(ang,rf,Math.max(y,FLOOR_Y)),w=world(...p);
+  dots(w[0],w[1],w[2],s[2]<.4?'.':s[2]<.7?'+':'*',FL,(.3+.65*s[2]**2)*sm((y-FLOOR_Y)/.05)*sm(a/.15+.3),zb)}}
+ if(t>T_SMOKE){const per=.1,life=4;for(let k=Math.max(0,Math.floor((t-T_SMOKE-life)/per));k<=Math.floor((t-T_SMOKE)/per);k++){const born=T_SMOKE+k*per,age=t-born;if(age<0||age>=life)continue;
+  const yw=yawAt(born),ox=CHX*Math.cos(yw)+(CHZ+CZ)*Math.sin(yw),oz=-CHX*Math.sin(yw)+(CHZ+CZ)*Math.cos(yw),r=[(k*.618)%1,(k*.414)%1,(k*.732)%1],sp=.03+.08*age;
+  for(const off of[-1,0,1]){const x=ox+.07*age+.04*Math.sin(1.3*age+r[0]*TAU)+off*sp*(.5+r[1]),y=CHT+.03+.17*age-.009*age*age,z=oz+.04*Math.cos(1.1*age+r[2]*TAU)+.03*off*Math.sin(.7*age+r[1]*TAU),
+   f=sm(age/.3)*(1-age/life)*sm((.9-Math.hypot(x,y,z))/.12)*.9*(off?.8:1);dots(x,y,z,['.','o','O','o','.'][Math.min(4,Math.floor(age/life*5))],[.84,.88,.96],f,zb)}}}
+ // the glass: rim drawn up from the stand, then light in its edge
+ if(t>1.2){const prog=clip((t-1.2)/1.8),shown=sm((t-2.8)/.8);
+  for(let k=0;k<N;k++){if(!hit[k])continue;const c=k%COLS,r=(k/COLS)|0,b=RX[k]*cc[0]+RY[k]*cc[1]+RZ[k]*cc[2],d=Math.sqrt(b*b-(cd-1)),tz=RZ[k]*(b-d);if(tz>=zb[k]+.02)continue;
+   const P=[RX[k]*(b-d),RY[k]*(b-d),tz],Nn=[P[0]-cc[0],P[1]-cc[1],P[2]-cc[2]],cosv=clip(-(RX[k]*Nn[0]+RY[k]*Nn[1]+RZ[k]*Nn[2]));
+   let gx=0,gy=0,rim=false;for(const[dx,dy]of[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,1],[-1,1],[1,-1]]){const cc2=c+dx,rr=r+dy;if(cc2<0||cc2>=COLS||rr<0||rr>=ROWS||!hit[rr*COLS+cc2]){gx+=dx;gy+=dy;if(!dx||!dy)rim=true}}
+   const wyp=P[0]*0+(UPC[1]*(P[1]-0)+RIGHT[1]*P[0]+FWD[1]*P[2])+(RIGHT[1]*(EYE[0])*0)+ (EYE[1]*0),up=(P[0]*RIGHT[1]+P[1]*UPC[1]+P[2]*FWD[1]+EYE[1]+1.0*0-(cen[1]))/1;const u=(up+1)/2;
+   if(rim){if(u<=prog+.01){const head=Math.exp(-Math.pow((u-prog)/.06,2))*(prog<1),ax=Math.abs(gx),ay=Math.abs(gy),ch=ax+ay===0?'+':ax>2*ay?'|':ay>2*ax?(gy>0?'_':'-'):gx*gy>0?'/':'\\';put(c,r,ch,mix(GLASSC,WHITE,clip(head)),.8+.6*head)}}
+   else if(shown>0){const fres=clip((.34-cosv)/.34)*shown;if(cosv<.34&&CHs[k]===' '&&fres>.55)put(c,r,'.',GLASSC,.22*fres);else if(cosv<.34&&CHs[k]!==' ')COLs[k]=COLs[k].map((v,i)=>v+GLASSC[i]*.1*fres);
+    const ang=Math.atan2(Nn[1],Nn[0])*57.3;if(cosv>.13&&cosv<.24&&ang>105&&ang<200){const ak=Math.sin(clip((ang-105)/95)*Math.PI)*shown;if(ak>.25)put(c,r,slopeCh(-Nn[1],Nn[0]),WHITE,.85*ak)}}}
+  const burst=t>3?clip(1-(t-3)/1)**2:0;if(burst>.02){const p=proj(...world(0,1,0));flare(p[1],p[0],Math.floor(3+12*burst),mix(GOLD,WHITE,burst),1.5*burst)}}
+ // windows light up with a flash
+ const hot=t>=T_LIGHTS?clip(1-(t-T_LIGHTS)/.6)**2:0;
+ if(hot>.05)for(const w of WIN){const p=world(w.c[0],w.c[1],w.c[2]);const q=proj(...p);flare(q[1],q[0],Math.floor(3+6*hot),WHITE,1.3*hot)}
+ return{yaw,nf,msg:t>T_MSG?Math.min(MESSAGE.length,Math.floor((t-T_MSG)*10)):0,
+  lights:Math.floor(PTS.filter?0:0)}
+}
+const BAP=PTS.filter(p=>p.pt===5).map(p=>p.ap);
+// ---- draw
+g.font='11px Consolas,Menlo,"DejaVu Sans Mono",monospace';g.textBaseline='middle';g.textAlign='center';
+let t=0,paused=false,last=performance.now();
+const hudEl=document.getElementById('hud'),tEl=document.getElementById('t');
+function draw(){
+ const info=frame(t);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#04060c';g.fillRect(0,0,W,H);
+ for(let k=0;k<N;k++){const ch=CHs[k];if(ch===' ')continue;const c=COLs[k];g.fillStyle=`rgb(${clip(c[0]*255,0,255)|0},${clip(c[1]*255,0,255)|0},${clip(c[2]*255,0,255)|0})`;g.fillText(ch,(k%COLS)*CW+CW/2,Math.floor(k/COLS)*CH+CH/2+1)}
+ if(info.msg){g.font='bold 15px Consolas,Menlo,monospace';const adv=CW*1.45*1.6,x0=(W-MESSAGE.length*adv)/2,y0=(ROWS-14)*CH;
+  for(let i=0;i<info.msg;i++){const ch=MESSAGE[i];if(ch===' ')continue;const c=[RED,GOLD,GREEN][(Math.floor(i/2)+Math.floor(t*1.5))%3],k=.85+.25*Math.sin(t*5+i);g.fillStyle=`rgb(${clip(c[0]*k*255,0,255)|0},${clip(c[1]*k*255,0,255)|0},${clip(c[2]*k*255,0,255)|0})`;g.fillText(ch,x0+i*adv+adv/2,y0)}g.font='11px Consolas,Menlo,monospace'}
+ gg.clearRect(0,0,W/5,H/5);gg.drawImage(cv,0,0,W/5,H/5);g.globalCompositeOperation='lighter';g.globalAlpha=.65;g.imageSmoothingEnabled=true;g.drawImage(gc,0,0,W,H);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+ const bulbs=Math.floor(BAP.filter(a=>a<=t).length/5);
+ hudEl.textContent=`rotación ${(((info.yaw*57.2958)%360)+360)%360|0}°      luces ${bulbs}      copos ${info.nf}\nEspacio pausa · R reiniciar · clic pausa`;tEl.textContent=(Math.floor(t*2)%2?"  ":"● ")+"t "+t.toFixed(2).padStart(5,"0")+"s";
+}
+function loop(now){const dt=Math.min((now-last)/1000,1/15);last=now;if(!paused)t+=dt;draw();requestAnimationFrame(loop)}
+addEventListener('keydown',e=>{if(e.code==='Space'){paused=!paused;e.preventDefault()}if(e.key==='r'||e.key==='R')t=0});
+cv.addEventListener('click',()=>paused=!paused);
+requestAnimationFrame(loop);
+</script></body></html>

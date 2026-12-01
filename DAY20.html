@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerberas de letras</title>
+<style>
+html,body{margin:0;height:100%;background:#000}
+body{display:flex;align-items:center;justify-content:center}
+canvas{display:block;width:min(100vw,100vh*9/16);height:auto;aspect-ratio:9/16;touch-action:manipulation}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const W=900,H=1600,TAU=Math.PI*2;
+// Resolución interna adaptada al tamaño real en pantalla (más rápido en teléfonos)
+const dispH=Math.min(innerHeight,innerWidth*16/9);
+const RES=Math.max(.5,Math.min(1,dispH*(devicePixelRatio||1)/H));
+const CW=Math.round(W*RES),CH=Math.round(H*RES);
+const SPARK=[255,239,211],GREEN=[63,225,135],LEAF_GREEN=[45,190,110],GOLD=[255,202,86];
+const PETAL_MARKS=[..."gerberas","+","*",".","♥"],LEAF_MARKS=["+","*",".","(",")","l","i"],CENTER_MARKS=[".","*","+","o"];
+const FIELD_COLORS=[[255,62,145],[255,137,42],[255,218,54],[239,54,78],[174,97,255],[48,125,255],[45,220,210],[220,35,65],[255,145,205]];
+const T_STEM=[.8,4.4],T_LEAF=[3.2,6.8],T_SEPAL=[5.2,7.3],T_OUTER=[6.5,10.1],T_MIDDLE=[9.4,13],T_INNER=[11.8,15.1],T_CENTER=[13.6,16.2],T_MESSAGE=22;
+const MSG=["Tus flores favoritas no te olvidan,","como yo no me olvido de ti"];
+
+function mb(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function Rng(seed){const r=mb(seed);return{r,uni:(a,b)=>a+(b-a)*r(),ch:a=>a[Math.floor(r()*a.length)],gauss:(m,s)=>m+s*Math.sqrt(-2*Math.log(1-r()))*Math.cos(TAU*r())}}
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const smooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v)};
+const smoother=v=>{v=clamp(v,0,1);return v*v*v*(v*(v*6-15)+10)};
+
+function makeField(count=34){
+  const g=Rng(58421),cc=[[150,350],[635,300],[405,570],[780,740],[155,890],[565,1030],[275,1265],[730,1430],[440,1470]],F=[];
+  for(let i=0;i<count;i++){
+    const [cx,cy]=g.ch(cc),y=clamp(g.gauss(cy,115),225,1500);
+    const scale=clamp(.54+.23*(y/H)+g.uni(-.08,.12),.52,.86),m=88*scale;
+    const x=clamp(g.gauss(cx,110),m,W-m);
+    F.push({x:Math.round(x),y:Math.round(y),base:Math.min(H-28,Math.round(y+g.uni(190,355))),scale,color:g.ch(FIELD_COLORS),delay:g.uni(0,3.3)});
+  }
+  return F.sort((a,b)=>a.y-b.y);
+}
+function colorRamp(base){
+  const out=[];
+  for(let l=0;l<8;l++){
+    const t=l/7;
+    if(t<.72){const k=.23+.77*t/.72;out.push(base.map(c=>Math.round(c*k)))}
+    else{const k=(t-.72)/.28*.7;out.push(base.map((c,i)=>Math.round(c+(SPARK[i]-c)*k)))}
+  }
+  return out;
+}
+function stemPoint(f,h){
+  const bend=(f.x-W/2)*.055;
+  return [f.x+bend*Math.sin(Math.PI*h),f.base+(f.y+14-f.base)*h];
+}
+
+function buildFlower(f,idx){
+  const g=Rng(1400+idx*91),{r,uni,ch}=g,P=[],ramp=colorRamp(f.color),sx=f.scale,delay=f.delay,cx=f.x,cy=f.y;
+  const add=(x,y,word,color,size,arrive,kind)=>{
+    const duration=uni(1,2.1);
+    P.push({x,y,word,color,size,arrive,kind,duration,sx:uni(18,W-18),sy:uni(18,H-18),swirl:uni(-.22,.22),ph:uni(0,TAU),tw:uni(.7,2.5),
+      start:Math.max(delay+.55,arrive-duration),sp:[]});
+  };
+  const petalColor=v=>ramp[Math.min(7,Math.max(3,4+v+ch([-1,0,0,1])))];
+
+  for(let i=0;i<42;i++){
+    const h=(i+r())/42;let [x,y]=stemPoint(f,h);x+=uni(-3.2,3.2)*sx;
+    add(x,y,ch(["|","(",")","l","i","."]),r()<.78?GREEN:[151,255,176],ch([11,12,13,15]),delay+T_STEM[0]+(T_STEM[1]-T_STEM[0])*h,"stem");
+  }
+  [[.23,-1,95],[.31,1,88],[.43,-1,78],[.53,1,68]].forEach(([h,side,len],li)=>{
+    const [bx,by]=stemPoint(f,h);len*=sx;
+    for(let iu=0;iu<4;iu++){
+      const u=.08+.9*(iu+r())/4,w=len*.23*Math.pow(Math.sin(Math.PI*u),.8);
+      const cx0=bx+side*len*u,cy0=by-len*.4*u-8*sx*Math.sin(Math.PI*u);
+      for(let iv=0;iv<2;iv++){
+        const v=-.88+1.76*(iv+r())/2,order=li*.55+u*.85+r()*.3;
+        add(cx0-v*w*.42,cy0+v*w*.55,ch(LEAF_MARKS),r()<.83?LEAF_GREEN:[158,255,178],ch([10,11,12,14]),delay+T_LEAF[0]+(T_LEAF[1]-T_LEAF[0])*Math.min(1,order/4.6),"leaf");
+      }
+    }
+    for(const se of [-1,1])for(let j=0;j<4;j++){
+      const u=.12+.78*(j+r())/4,w=len*.23*Math.pow(Math.sin(Math.PI*u),.8);
+      add(bx+side*len*u-se*w*.4,by-len*.4*u-8*sx*Math.sin(Math.PI*u)+se*w*.52,ch(["+",".","*"]),[143,246,166],10,delay+T_LEAF[0]+.6+.7*u+r()*.25,"leaf_edge");
+    }
+  });
+  for(let i=0;i<8;i++){
+    const a=TAU*i/8+Math.PI/8;
+    for(let j=0;j<2;j++){
+      const rr=(9+j*4)*sx;
+      add(cx+Math.cos(a)*rr,cy+7*sx+Math.sin(a)*rr*.72,ch(["*","+","<",">"]),ch([GREEN,LEAF_GREEN,[165,255,177]]),11,delay+T_SEPAL[0]+(T_SEPAL[1]-T_SEPAL[0])*(i/8)+j*.035,"sepal");
+    }
+  }
+  [[14,10,78,14,T_OUTER,0],[11,8,62,12,T_MIDDLE,1],[9,6,47,10,T_INNER,2]].forEach(([gc,rad,len,wid,[p0,p1],shade])=>{
+    const off=idx*.17+r()*.09;
+    for(let gi=0;gi<gc;gi++){
+      const a0=TAU*gi/gc+off+uni(-.025,.025),go=gi/gc;
+      for(let iu=0;iu<3;iu++){
+        const u=.12+.86*(iu+r())/3,prof=Math.pow(Math.sin(Math.PI*u),.72),hw=wid*sx*.5*prof;
+        for(let iv=0;iv<2;iv++){
+          const v=-.82+1.64*(iv+r())/2,rr=(rad+len*u)*sx,th=a0+v*hw/Math.max(rr,5);
+          const order=go*.68+u*.22+r()*.12;
+          let word=ch(PETAL_MARKS);if(r()<.075)word=ch(["flor","love","bloom"]);
+          add(cx+Math.cos(th)*rr,cy+Math.sin(th)*rr,word,petalColor(shade),Math.round(ch([10,11,12,13,14,15])*sx),delay+p0+(p1-p0)*Math.min(1,order),"petal");
+        }
+      }
+      for(const e of [-1,1])for(let j=0;j<3;j++){
+        const u=.2+.74*(j+r())/3,prof=Math.pow(Math.sin(Math.PI*u),.72),rr=(rad+len*u)*sx,th=a0+e*(wid*sx*.49*prof)/Math.max(rr,5);
+        add(cx+Math.cos(th)*rr,cy+Math.sin(th)*rr,ch([".","+","*"]),petalColor(Math.min(2,shade+1)),10,delay+p0+(p1-p0)*Math.min(1,go*.68+u*.25),"petal_edge");
+      }
+    }
+  });
+  const ga=Math.PI*(3-Math.sqrt(5));
+  for(let i=0;i<40;i++){
+    const rr=22*sx*Math.sqrt((i+.5)/40),th=i*ga;
+    add(cx+Math.cos(th)*rr,cy+Math.sin(th)*rr,ch(CENTER_MARKS),i%4?GOLD:[255,240,154],ch([9,10,11,12]),delay+T_CENTER[0]+(T_CENTER[1]-T_CENTER[0])*i/40,"center");
+  }
+  return P;
+}
+
+const cv=document.getElementById('c');cv.width=CW;cv.height=CH;
+const sc=cv.getContext('2d');
+const sm=document.createElement('canvas');sm.width=Math.ceil(CW/7);sm.height=Math.ceil(CH/7);
+const smc=sm.getContext('2d');smc.setTransform(RES/7,0,0,RES/7,0,0);
+
+const cache=new Map(),q8=c=>Math.min(255,Math.round(c/8)*8);
+function sprite(word,size,color,lv){
+  const px=Math.max(5,Math.round(size*RES)),f=.38+.62*lv/7,tint=color.map(c=>q8(c*f)),key=word+"|"+px+"|"+tint;
+  let s=cache.get(key);if(s)return s;
+  const font=`bold ${px}px "DejaVu Sans Mono",Consolas,Menlo,"Courier New",monospace`;
+  s=document.createElement('canvas');const x=s.getContext('2d');x.font=font;
+  const w=Math.ceil(x.measureText(word).width)+3,h=Math.ceil(px*1.5);
+  s.width=w;s.height=h;x.font=font;x.fillStyle=`rgb(${tint})`;x.textAlign="center";x.textBaseline="middle";x.fillText(word,w/2,h/2);
+  cache.set(key,s);return s;
+}
+
+const field=makeField();
+const parts=[];field.forEach((f,i)=>{for(const p of buildFlower(f,i))parts.push(p)});
+const dust=(()=>{const g=Rng(46),d=[];for(let i=0;i<140;i++)d.push([g.uni(0,W),g.uni(0,H),g.uni(.5,1.8),g.uni(0,TAU),g.uni(.4,1.6)]);return d})();
+
+function drawDust(t){
+  const vis=smooth(t/2);
+  for(const [x,y,r,ph,sp] of dust){
+    const tw=vis*(.25+.75*(.5+.5*Math.sin(t*sp+ph))),y2=y+Math.sin(t*sp+ph)*7;
+    sc.fillStyle=`rgb(${Math.round(127*tw)},${Math.round(119*tw)},${Math.round(105*tw)})`;
+    const d=Math.max(1,Math.round(r))*2;sc.fillRect(Math.round(x)-d/2,Math.round(y2)-d/2,d,d);
+  }
+}
+function drawParts(t){
+  for(const p of parts){
+    if(t<p.start)continue;
+    const fl=smoother((t-p.start)/p.duration),dx=p.x-p.sx,dy=p.y-p.sy,sw=p.swirl*Math.sin(Math.PI*fl);
+    const px=p.sx+dx*fl-dy*sw,py=p.sy+dy*fl+dx*sw;
+    const fade=smooth((t-p.start)/.65),flick=.78+.22*Math.sin(t*p.tw+p.ph);
+    const lv=clamp(Math.round((3+3.8*flick)*fade),0,7);
+    if(lv<1)continue;
+    const s=p.sp[lv]||(p.sp[lv]=sprite(p.word,p.size,p.color,lv));
+    const a=(108+lv*21)/255;
+    sc.globalAlpha=a;
+    sc.drawImage(s,Math.round(px*RES-s.width/2),Math.round(py*RES-s.height/2));
+    if(lv>=5&&(p.kind==="petal"||p.kind==="petal_edge"||p.kind==="center")){
+      smc.globalAlpha=a*.3;smc.fillRect(px-6,py-6,12,12);
+    }
+  }
+  sc.globalAlpha=1;
+}
+function message(t){
+  const a=smooth((t-T_MESSAGE)/2);if(a<=0)return;
+  const cfg=[["bold 30px Georgia,Palatino,Garamond,serif","rgb(255,218,236)",47],["italic 27px Georgia,Palatino,Garamond,serif","rgb(255,174,211)",88]];
+  for(let i=0;i<2;i++){
+    const [font,col,y]=cfg[i];
+    for(const [c,tr] of [[sc,RES],[smc,RES/7]]){
+      if(c===smc&&i!==0)continue;
+      c.save();c.setTransform(tr,0,0,tr,0,0);
+      c.globalAlpha=a;c.fillStyle=col;c.font=font;c.textAlign="center";c.textBaseline="middle";c.fillText(MSG[i],W/2,y);
+      c.restore();
+    }
+  }
+  sc.globalAlpha=1;
+}
+
+let clock=0,last=performance.now(),paused=false;
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  if(!paused)clock+=dt;
+  const t=clock;
+  sc.globalAlpha=1;sc.fillStyle="#000";sc.fillRect(0,0,CW,CH);
+  smc.globalAlpha=1;smc.fillStyle="rgb(255,255,255)";smc.clearRect(0,0,W,H);
+  sc.save();sc.setTransform(RES,0,0,RES,0,0);drawDust(t);sc.restore();
+  drawParts(t);message(t);
+  sc.save();sc.globalCompositeOperation="lighter";sc.globalAlpha=.29;sc.imageSmoothingEnabled=true;sc.drawImage(sm,0,0,CW,CH);sc.restore();
+  requestAnimationFrame(frame);
+}
+addEventListener("keydown",e=>{
+  if(e.code==="Space"){e.preventDefault();clock=0}
+  else if(e.key==="p"||e.key==="P")paused=!paused;
+});
+let tapAt=0;
+cv.addEventListener("click",()=>{const n=performance.now();if(n-tapAt<350)clock=0;else paused=!paused;tapAt=n});
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

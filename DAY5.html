@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Campo de lirios de letras</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#h{position:fixed;bottom:4px;left:0;right:0;text-align:center;font:11px monospace;color:#444}
+</style></head><body>
+<canvas id="c" width="900" height="1600"></canvas>
+<div id="h">Espacio o doble toque: reiniciar · P: pausa</div>
+<script>
+const W=900,H=1600,PI=Math.PI,TAU=PI*2;
+const SPARK=[255,245,222],GREEN=[67,216,132],LEAF_GREEN=[54,183,105],POLLEN=[255,193,70];
+const WORDS=["lirio","lilium","flor","bloom","vida","amor","grow()"];
+const PETAL_MARKS=[..."LIRIOS","+","*",".","♥"],LEAF_MARKS=["+","*",".","(",")","l","i"],CENTER_MARKS=[".","*","+","o"];
+const LILY_COLORS=[[255,250,247],[255,229,238],[255,183,210],[250,130,181],[241,91,151],[255,205,218],[244,168,191],[255,239,235],[231,119,169]];
+const T_STEM=[.8,4.3],T_LEAF=[3.2,6.7],T_BUD=[4.7,6.2],T_OUTER=[6,9.6],T_INNER=[8.5,12.2],T_STAMENS=[11.6,13.5],T_MESSAGE=21.5;
+const MSG=["Tus flores favoritas no te olvidan,","como yo no me olvido de ti"];
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+
+/* ---- utilidades ---- */
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const ss=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+const sss=x=>{x=clamp(x,0,1);return x*x*x*(x*(x*6-15)+10)};
+const mix=(a,b,t)=>a.map((v,i)=>Math.round(v*(1-t)+b[i]*t));
+function rng(seed){let a=seed>>>0;const f=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  return{f,u:(x,y)=>x+(y-x)*f(),ch:a=>a[Math.floor(f()*a.length)],g:(m,s)=>m+s*Math.sqrt(-2*Math.log(1-f()))*Math.cos(TAU*f())}}
+function ramp(base){return Array.from({length:8},(_,l)=>{const t=l/7;
+  if(t<.72){const k=.22+.78*t/.72;return base.map(c=>Math.round(c*k))}
+  const k=(t-.72)/.28*.72;return base.map((c,i)=>Math.round(c+(SPARK[i]-c)*k))})}
+
+/* ---- el campo: 30 lirios en grupos irregulares ---- */
+function makeField(count=30){
+  const r=rng(69137),cl=[[145,355],[650,295],[405,570],[785,735],[165,900],[585,1045],[270,1260],[735,1425],[450,1480]],fl=[];
+  for(let i=0;i<count;i++){
+    const[cx,cy]=r.ch(cl),y=clamp(r.g(cy,120),225,1500),scale=clamp(.55+.22*y/H+r.u(-.07,.12),.54,.88),m=82*scale;
+    fl.push({x:Math.round(clamp(r.g(cx,105),m,W-m)),y:Math.round(y),base:Math.min(H-24,Math.round(y+r.u(205,365))),scale,color:r.ch(LILY_COLORS),angle:r.u(-.42,.42),delay:r.u(0,3.2)});
+  }
+  return fl.sort((a,b)=>a.y-b.y);
+}
+const stemPt=(f,h)=>{const bend=(f.x-W/2)*.045;return[f.x+bend*Math.sin(PI*h),f.base+(f.y+12-f.base)*h]};
+
+/* ---- cada letra guarda a dónde va y cuándo llega ---- */
+const palette=new Map(),wordIds=new Map();
+function buildLily(f,idx){
+  const r=rng(781+idx*113),P=[],sc=f.scale,delay=f.delay,cx=f.x,cy=f.y,rp=ramp(f.color),ori=f.angle-PI/2;
+  const add=(x,y,word,color,size,arrive)=>{
+    const q=color.map(v=>Math.min(255,Math.round(v/12)*12)),ck=q.join(",");
+    if(!palette.has(ck))palette.set(ck,palette.size);
+    if(!wordIds.has(word))wordIds.set(word,wordIds.size);
+    const dur=r.u(.9,1.9);
+    P.push({x,y,word,size,q,base:((palette.get(ck)*64+wordIds.get(word))*16+size)*8,dur,start:Math.max(delay+.55,arrive-dur),
+      sx:r.u(12,W-12),sy:r.u(12,H-12),swirl:r.u(-.19,.19),ph:r.u(0,TAU),tw:r.u(.7,2.4)});
+  };
+  // 1. tallo
+  for(let i=0;i<42;i++){const h=(i+r.f())/42;let[x,y]=stemPt(f,h);x+=r.u(-2.8,2.8)*sc;
+    add(x,y,r.ch(["|","(",")","l","i","."]),r.f()<.8?GREEN:[164,255,186],r.ch([10,11,12,14]),delay+T_STEM[0]+(T_STEM[1]-T_STEM[0])*h)}
+  // 2. hojas
+  [[.20,-1,112],[.30,1,104],[.42,-1,91],[.53,1,79]].forEach(([h,side,len],li)=>{
+    const[bx,by]=stemPt(f,h),L=len*sc;
+    for(let iu=0;iu<5;iu++){const u=.08+.9*(iu+r.f())/5,hw=L*.13*Math.pow(Math.sin(PI*u),.8),lx=bx+side*L*u,ly=by-L*.24*u-5*sc*Math.sin(PI*u);
+      for(let iv=0;iv<2;iv++){const v=-.85+1.7*(iv+r.f())/2;
+        add(lx-v*hw,ly+v*hw*.42,r.ch(LEAF_MARKS),LEAF_GREEN,10,delay+T_LEAF[0]+(T_LEAF[1]-T_LEAF[0])*Math.min(1,(li+u)/4.5))}}
+    for(let j=0;j<4;j++){const u=.18+.72*(j+r.f())/4;
+      add(bx+side*L*u,by-L*.24*u-5*sc*Math.sin(PI*u),r.ch(["+",".","*"]),[151,244,170],9,delay+T_LEAF[0]+.9+u*.6)}
+  });
+  // botón sin abrir (a veces)
+  if(r.f()<.38){const h=r.u(.68,.82),[bx,by]=stemPt(f,h),side=r.ch([-1,1]),bl=46*sc,dx=side*bl*.78,dy=-bl*.64,nx=-dy/bl,ny=dx/bl;
+    for(let j=0;j<10;j++){const u=(j+.5)/10,w=8.5*sc*Math.pow(Math.sin(PI*u),.72);
+      for(let k=0;k<3;k++){const v=-.9+.9*k;
+        add(bx+dx*u+nx*v*w,by+dy*u+ny*v*w,r.ch(["l","i","L","."]),u<.22?LEAF_GREEN:mix(f.color,[255,112,165],.3),10,delay+T_BUD[0]+(T_BUD[1]-T_BUD[0])*u)}}}
+  // 3. sépalos
+  for(let i=0;i<6;i++){const a=ori+TAU*i/6;
+    for(let j=0;j<3;j++){const rad=(6+j*3.7)*sc;
+      add(cx+Math.cos(a)*rad,cy+Math.sin(a)*rad,r.ch(["<",">","+","*"]),r.ch([GREEN,LEAF_GREEN,[161,247,164]]),10,delay+T_BUD[0]+(T_BUD[1]-T_BUD[0])*i/6)}}
+  // 4. seis pétalos: tres de afuera y tres de adentro
+  [[0,3,93,27,T_OUTER],[1,3,78,23,T_INNER]].forEach(([layer,count,len,wid,[ps,pe]])=>{
+    for(let pi=0;pi<count;pi++){
+      const a=ori+TAU*pi/count+(layer?PI/3:0)+r.u(-.1,.1),curl=r.u(-.12,.12)*len*sc;
+      for(let iu=0;iu<9;iu++){
+        const u=.06+.92*(iu+r.f())/9,prof=Math.pow(Math.sin(PI*u),.58)*(.45+.55*u),hw=wid*sc*prof,bend=u*u*Math.sin(u*PI)*curl;
+        for(let iv=0;iv<5;iv++){
+          const v=-.92+1.84*(iv+r.f())/5,rad=(5+len*u)*sc,px=cx+Math.cos(a)*rad-Math.sin(a)*(v*hw+bend),py=cy+Math.sin(a)*rad+Math.cos(a)*(v*hw+bend);
+          const arrive=delay+ps+(pe-ps)*Math.min(1,pi/count*.56+u*.36+r.f()*.08);
+          const word=r.f()<.06?r.ch(WORDS.slice(0,4)):r.ch(PETAL_MARKS);
+          const shade=Math.min(7,r.ch([4,5,5,6,7])+(layer?1:0)),deep=mix(f.color,[243,45,126],.52),throat=mix(deep,rp[shade],.3);
+          add(px,py,word,mix(throat,[255,249,248],ss((u-.24)/.68)*.84),r.ch([10,11,12,13,14]),arrive);
+          if(u<.62&&Math.abs(v)<.82&&r.f()<.15)add(px+r.u(-2.2,2.2),py+r.u(-2.2,2.2),r.ch([".","·","*"]),[135,34,78],r.ch([8,8,9]),arrive+r.u(.03,.16));
+        }
+      }
+      for(const sg of[-1,1])for(let j=0;j<7;j++){
+        const u=.25+.68*(j+r.f())/7,prof=Math.pow(Math.sin(PI*u),.58)*(.45+.55*u),rad=(5+len*u)*sc,off=sg*wid*sc*prof*.49;
+        add(cx+Math.cos(a)*rad-Math.sin(a)*off,cy+Math.sin(a)*rad+Math.cos(a)*off,r.ch([".","+","*"]),rp[layer?6:5],9,delay+ps+(pe-ps)*(pi/count*.55+u*.38));
+      }
+    }
+  });
+  // 5. estambres, polen y centro
+  for(let fi=0;fi<6;fi++){
+    const a=ori+.30+TAU*fi/6,L=(39+r.u(-5,7))*sc;
+    for(let j=0;j<7;j++){const u=(j+.5)/7;
+      add(cx+Math.cos(a)*L*u,cy+Math.sin(a)*L*u,r.ch(["i","l","|","."]),[255,220,122],10,delay+T_STAMENS[0]+(T_STAMENS[1]-T_STAMENS[0])*u)}
+    for(let k=0;k<3;k++)add(cx+Math.cos(a)*L+r.u(-3,3),cy+Math.sin(a)*L+r.u(-3,3),r.ch(["*","+","o"]),POLLEN,11,delay+T_STAMENS[1]);
+  }
+  const GA=PI*(3-Math.sqrt(5));
+  for(let i=0;i<32;i++){const rad=11*sc*Math.sqrt((i+.5)/32),th=i*GA;
+    add(cx+Math.cos(th)*rad,cy+Math.sin(th)*rad,r.ch(CENTER_MARKS),[255,228,151],9,delay+T_STAMENS[0]+.4+i*.018)}
+  return P;
+}
+const field=makeField(),ALL=field.flatMap(buildLily);
+const palList=[...palette.keys()].map(k=>k.split(",").map(Number)),wordList=[...wordIds.keys()];
+
+/* ---- letras ya dibujadas (sprites), una por palabra/tamaño/color/brillo ---- */
+const cache=new Map();
+function sprite(key,p,level){
+  const f=`bold ${p.size}px "DejaVu Sans Mono",Consolas,Menlo,"Courier New",monospace`;
+  const s=document.createElement("canvas"),x=s.getContext("2d");x.font=f;
+  s.width=Math.ceil(x.measureText(p.word).width)+4;s.height=p.size+6;
+  x.font=f;x.textAlign="center";x.textBaseline="middle";
+  const k=.38+.62*level/7;
+  x.fillStyle=`rgba(${p.q.map(c=>Math.round(c*k))},${(108+level*21)/255})`;
+  x.fillText(p.word,s.width/2,s.height/2+1);cache.set(key,s);return s;
+}
+const dr=rng(95),dust=Array.from({length:150},()=>[dr.u(0,W),dr.u(0,H),dr.u(.5,1.7),dr.u(0,TAU),dr.u(.4,1.6)]);
+const sm=document.createElement("canvas");sm.width=Math.floor(W/7);sm.height=Math.floor(H/7);const smx=sm.getContext("2d");
+
+function render(T){
+  ctx.globalAlpha=1;ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+  const vis=ss(T/2);
+  for(const[x,y,rad,ph,sp]of dust){
+    const tw=vis*(.22+.78*(.5+.5*Math.sin(T*sp+ph))),c=[110,104,86].map(v=>Math.round(v*tw));
+    ctx.fillStyle=`rgb(${c})`;ctx.beginPath();ctx.arc(x,y+Math.sin(T*sp+ph)*6,Math.max(1,Math.round(rad)),0,TAU);ctx.fill();
+  }
+  let budget=400;
+  for(const p of ALL){
+    if(T<p.start)continue;
+    const fl=sss((T-p.start)/p.dur),dx=p.x-p.sx,dy=p.y-p.sy,sw=p.swirl*Math.sin(PI*fl);
+    const px=p.sx+dx*fl-dy*sw,py=p.sy+dy*fl+dx*sw;
+    const level=clamp(Math.round((3+3.8*(.78+.22*Math.sin(T*p.tw+p.ph)))*ss((T-p.start)/.62)),0,7);
+    if(level<1)continue;
+    const key=p.base+level;let s=cache.get(key);
+    if(!s){if(budget--<=0)continue;s=sprite(key,p,level)}
+    ctx.drawImage(s,Math.round(px-s.width/2),Math.round(py-s.height/2));
+  }
+  // resplandor
+  smx.drawImage(cv,0,0,sm.width,sm.height);
+  ctx.globalCompositeOperation="lighter";ctx.globalAlpha=.30;ctx.drawImage(sm,0,0,W,H);
+  ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
+  // mensaje
+  const a=ss((T-T_MESSAGE)/2);
+  if(a>0){
+    ctx.globalAlpha=a;ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillStyle="rgb(255,225,239)";ctx.font='bold 30px Georgia,Palatino,serif';ctx.fillText(MSG[0],W/2,47);
+    ctx.fillStyle="rgb(255,183,215)";ctx.font='italic 27px Georgia,Palatino,serif';ctx.fillText(MSG[1],W/2,88);
+    ctx.globalAlpha=1;
+  }
+}
+
+/* ---- ciclo principal ---- */
+let T=0,paused=false,last=performance.now();
+function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;if(!paused)T+=dt;render(T);requestAnimationFrame(loop)}
+function fit(){const k=Math.min(innerWidth/W,innerHeight/H);cv.style.width=W*k+"px";cv.style.height=H*k+"px"}
+addEventListener("resize",fit);fit();
+addEventListener("keydown",e=>{if(e.code=="Space"){e.preventDefault();T=0}else if(e.key=="p"||e.key=="P")paused=!paused});
+let lt=0;cv.addEventListener("pointerdown",()=>{const n=Date.now();if(n-lt<350)T=0;lt=n});
+requestAnimationFrame(loop);
+</script></body></html>

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII Universe</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+canvas{max-width:100vw;max-height:100vh;object-fit:contain}
+#hud{position:fixed;left:14px;bottom:12px;font:13px/1.5 Consolas,Menlo,monospace;color:#8890a8;background:rgba(0,0,0,.65);padding:8px 12px;white-space:pre}
+#t{position:fixed;right:18px;top:14px;font:14px Consolas,Menlo,monospace;color:#ffaa50}
+</style></head><body>
+<canvas id="c"></canvas><div id="hud"></div><div id="t"></div>
+<script>
+const WORLD=["........................................................................................................................", "........................................................................................................................", "...............................########....#########....................................................................", "............................##########################..........###........................##...........................", "....................####..#.######...#################.......................................####.......................", "..................#####.#..##.###........############.........................#....#...#############.##.................", "......#####........#.#####..#.#######.....##########...............###............###############################.......", "##...############################...###...#######................########..#############################################", ".....###########################...####....####......##........####.####################################################", ".....########################.....##........##................####.###################################################..", "......###.....###############.....#####.......................####..#######################################......#......", "...............#################..######..................##...##..#######################################......##......", ".................########################................#.#.###############################################....#.......", "..................#####################..#.................#################################################............", "...................####################....................###############################################..............", "..................###################....................#############...################################..#............", "...................#################.....................###.....######################################.................", "...................################......................###.........###############################..#...#.............", "....................##############........................######........############################....##..............", ".....................############........................#########.##.###############################...................", "......................######....#.......................####################.########################...................", "........................####...........................######################.######################....................", ".........................###..........................##################.#######...################.....................", ".........................###..#.....#.................#########################.....#####..####.........................", "...........................####.......................###################.####......###.....####....#...................", "..............................##......................######################.........##......###........................", "...............................#...####................######################........##........#........................", "..................................#######...............#####################................#.......#..................", "..................................#########..............#....##############................###...##....................", "..................................#########....................############..................##..##.....................", ".................................############..................###########...................##.###.#...#...............", ".................................###############................#########.....................#.....#....###............", ".................................###############................#########........................#........###...........", "..................................##############................#########...............................................", "..................................#############.................##########..#..........................##..#............", "...................................############.................#########..##........................#####.##...........", "....................................###########.................########...#........................#########...........", "....................................##########...................#######..##......................############..........", "....................................########.....................######...........................#############.........", "....................................########.....................######...........................#############.........", "....................................#######.......................####............................#############.........", "....................................######........................#................................#.....#####..........", "...................................######..................................................................###........#.", "...................................####...............................................................................#.", "...................................###..............................................................................##..", "...................................###..............................................................................#...", "...................................###..................................................................................", "...................................##...................................................................................", "........................................................................................................................", "........................................................................................................................", "........................................................................................................................", "........................................................................................................................", "......................................#....................................#######.....######################...........", "....................................###......................#####.#.##############.################################....", "..........................##############...............#############################################################....", "...........##########################.............################################################################......", ".........#########################.........##...##################################################################......", "........###############################..###########################################################################....", "########################################################################################################################", "########################################################################################################################"];
+const COLS=100,ROWS=62,CW=9,CH=14,W=COLS*CW,H=ROWS*CH,LOOP=31.4;
+const T_LIFT=2.4,T_SEP=7.6,T_CUTOFF=11,T_DEPLOY=14.2,T_COSMOS=15.6,TAU=Math.PI*2,D2R=Math.PI/180,PAD_LAT=10.4*D2R,PAD_LON=107.2*D2R;
+const cv=document.getElementById('c');cv.width=W;cv.height=H;
+const g=cv.getContext('2d');
+const glowC=document.createElement('canvas');glowC.width=W/4;glowC.height=H/4;const gg=glowC.getContext('2d');
+const POOLS=["1il!;:","rtfjcvxz=+","aeoun0{}[]<>","08B$#&%Q"];
+const sm=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
+const clip=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const hash=(a,b)=>{const s=Math.sin(a*12.9898+b*78.233)*43758.5453;return s-Math.floor(s)};
+const fill=(L,h)=>{const p=POOLS[clip(Math.floor((L-.42)*4.6),0,3)];return p[Math.abs(h|0)%p.length]};
+const mix=(a,b,u)=>a.map((v,i)=>v+(b[i]-v)*u);
+const HULL=[.94,.96,1],BLK=[.2,.22,.28],RED=[1,.2,.22],GOLD=[1,.82,.36],METAL=[.78,.64,.46],STEEL=[.5,.66,.92],
+FIRE=[[1,.22,.05],[1,.52,.1],[1,.84,.36],[1,1,.92]],VACUUM=[.62,.8,1],HAZE=[.56,.58,.78],SEA=[.12,.47,1],GRASS=[.26,.86,.36],
+SAND=[.96,.78,.4],SNOW=[.92,.96,1],AIR=[.36,.74,1],DAWN=[1,.56,.22],CITY=[1,.8,.42],WHITE=[1,.98,.94];
+const KEY=(t,K)=>{let i=0;while(i<K.length-2&&t>K[i+1][0])i++;const a=K[i],b=K[i+1];let u=clip((t-a[0])/(b[0]-a[0]));u=(u+sm(u))/2;return a.slice(1).map((v,j)=>v+(b[j+1]-v)*u)};
+const alt=t=>{const u=Math.max(t-T_LIFT,0),c=.02*u*u*(1+(u/2.2)**5);return 420*(1-Math.exp(-c/420))};
+const downr=t=>30*D2R*(clip(t-5,0,11)/11)**3;
+// camera keys
+const EK=[[0,30,.88],[2.4,30,.88],[5,14,1],[8,4,1.04],[10,2.2,.95],[11.5,1.5,.85],[12.8,1.2,.5],[14,.8,-.3],[15.6,.45,.05],[16.6,.06,.44],[17,.06,.44]];
+const RK=[[0,80,.5,.88],[2.4,45,.5,.88],[4,36,.5,.8],[6,30,.5,.72],[8,18,.52,.68],[10,9,.56,.62],[11.5,3.5,.6,.55],[13,2,.64,.45],[15,1.5,.68,.36],[17,1.5,.7,.3]];
+const QK=[[0,0],[9,.08],[12,.7],[15.6,1.48],[17,1.5]];
+const DK=[[0,4.54],[1,5.41],[8.6,12],[9.4,14],[10.6,16.48],[12,18.11],[15.8,18.16]];
+// buffers
+const N=COLS*ROWS,CHs=new Array(N).fill(' '),COLs=new Array(N);
+const put=(c,r,chr,rgb,k=1)=>{c=Math.floor(c);r=Math.floor(r);if(c<0||c>=COLS||r<0||r>=ROWS)return;const i=r*COLS+c;CHs[i]=chr;COLs[i]=[rgb[0]*k,rgb[1]*k,rgb[2]*k]};
+const empty=(c,r)=>c>=0&&c<COLS&&r>=0&&r<ROWS&&CHs[r*COLS+c]===' ';
+const land=(lat,lon)=>{const R=WORLD.length,C=WORLD[0].length,r=clip(Math.floor((90-lat)/3),0,R-1),c=((Math.floor((lon+180)/3)%C)+C)%C;return WORLD[r][c]==='#'};
+function line(x0,y0,x1,y1,rgb,k){const n=Math.max(2,Math.ceil(Math.hypot(x1-x0,y1-y0)/6)),a=Math.atan2(y0-y1,x1-x0)*57.3,ang=((a%180)+180)%180,ch=ang<25||ang>155?'-':ang<72?'/':ang<108?'|':'\\';
+ for(let i=0;i<=n;i++)put((x0+(x1-x0)*i/n)/CW,(y0+(y1-y0)*i/n)/CH,ch,rgb,k)}
+function flare(cx,cy,reach,rgb,str=1,streak=0){cx=Math.floor(cx);cy=Math.floor(cy);const m=Math.max(reach,streak);
+ for(let d=1;d<=m;d++){const arms=[[0,1,'-'],[0,-1,'-']];if(d<=reach)arms.push([1,0,'|'],[-1,0,'|']);if(d<=reach/2)arms.push([1,1,'\\'],[-1,-1,'\\'],[1,-1,'/'],[-1,1,'/']);
+  for(const[dy,dx,ch]of arms){const far=dy?reach:m,k=(1-d/(far+1))*str*(dx&&dy?.7:1);put(cx+dx*d*(dy?1:2),cy+dy*d,ch,rgb,k)}}
+ put(cx,cy,'*',rgb,Math.min(1.3,1.3*str))}
+function sunView(q,t){let v=[.953,-.1*Math.cos(q)-.287*Math.sin(q),-.1*Math.sin(q)+.287*Math.cos(q)];const b=sm((t-11.5)/3.5),w=[.35,.45,.82];
+ v=v.map((x,i)=>x+(w[i]-x)*b);const l=Math.hypot(...v);return v.map(x=>x/l)}
+
+// ---------- the Earth ----------
+function sphere(cx,cy,R,q,lon0,sv,t,o={}){
+ const cq=Math.cos(q),sq=Math.sin(q),cl=Math.cos(PAD_LAT),sl=Math.sin(PAD_LAT),hv=(()=>{const v=[sv[0],sv[1],sv[2]+1],l=Math.hypot(...v);return v.map(x=>x/l)})();
+ const c0=Math.max(0,Math.floor((cx-R*1.1)/CW)),c1=Math.min(COLS-1,Math.ceil((cx+R*1.1)/CW)),r0=Math.max(0,Math.floor((cy-R*1.1)/CH)),r1=Math.min(ROWS-1,Math.ceil((cy+R*1.1)/CH));
+ const rim=Math.min(.05*R,.07*H);
+ for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){
+  const px=(c+.5)*CW-cx,py=cy-(r+.5)*CH,d=Math.hypot(px,py)/R,h=hash(c,r)*997,nx=px/R,ny=py/R;
+  if(d<1){
+   const z=Math.sqrt(1-d*d),lit=nx*sv[0]+ny*sv[1]+z*sv[2],day=sm((lit-.02)/.3);
+   const up=ny*cq+z*sq,nn=ny*sq-z*cq,lat=Math.asin(clip(up*sl+nn*cl,-1,1)),lon=lon0+Math.atan2(nx,up*cl-nn*sl);
+   const la=lat/D2R,lo=((lon/D2R+540)%360)-180;
+   let ink,L=.5;const haze=(1-z)**3;
+   if(o.flat){ink=GRASS;L=.16+.0*day}else{
+    const isL=land(la,lo),ice=(isL&&Math.abs(la)>66)||la>80;
+    const dry=isL&&((la>15&&la<32&&lo>-15&&lo<55)||(la>-30&&la<-20&&lo>120&&lo<140)||(la>38&&la<46&&lo>60&&lo<110));
+    ink=ice?SNOW:isL?(dry?SAND:GRASS):SEA;
+    const sw=Math.sin(3*lon+2.2*Math.sin(2*lat)+.04*t)*Math.sin(7*lat+1.7*Math.sin(4*lon+1))+.6*Math.sin(11*lon-5*lat+Math.sin(6*lat))*Math.sin(9*lat+2*Math.sin(5*lon));
+    const belt=.5*Math.exp(-((la/9)**2))+.7*Math.exp(-(((Math.abs(la)-52)/13)**2))+.16,cloud=sw>1.25-1.3*belt,spec=Math.max(0,nx*hv[0]+ny*hv[1]+z*hv[2])**60;
+    L=cloud?.92+.3*clip(lit):isL?.78+.34*clip(lit):.6+.26*clip(lit)+.9*spec;if(cloud)ink=SNOW;
+    ink=mix(ink,DAWN,.55*(1-Math.abs(2*day-1))*(day>.02?1:0));
+    if(day<=.25&&isL&&!cloud){const dens=(Math.sin(la*.9)*Math.sin(lo*.55+1)>.1)?.2:.03,hh=hash(Math.floor(la*6),Math.floor(lo*6));
+     if(hh<dens*(o.seen??1)){put(c,r,hh<dens*.3?'*':'.',CITY,(hh<dens*.3?1.2:.9)*(.75+.25*Math.sin(t*5+h)));continue}}
+   }
+   ink=mix(ink,AIR,.75*haze);L+=.35*haze;
+   if(o.glow){const gl=Math.exp(-Math.hypot((c+.5)*CW-o.glow[0],(r+.5)*CH-o.glow[1])/(.3*H))*o.glow[2];if(gl>.05){ink=mix(ink,FIRE[1],clip(gl*1.6));L+=gl*1.1;put(c,r,fill(L,h+Math.floor(t*12)),ink,clip(.45+.55*L/.9,.45,1.3));continue}}
+   if(day>.25||o.flat){const k=o.flat?clip(.45+.3*L):clip(.45+.55*L/.9,.45,1);put(c,r,fill(o.flat?.5:L*(.7+.3*day),h+Math.floor(t*4)),ink,k*(o.flat?.5:1))}
+  }else if((d-1)*R<rim){
+   const v=(d-1)*R/rim,sun=(nx*sv[0]+ny*sv[1])/d,day=sm((sun+.3)/.36),glow=(1-v)**2.4*(.2+1.15*day)*sm((alt(t)-2)/60);
+   if(glow>.24){const tint=mix(AIR,DAWN,clip(1-Math.abs(sun+.08)/.22)*(1-.6*v));put(c,r,fill(clip(glow*3.2,0,3)*.2+.42+.2,h),mix(tint,WHITE,clip(glow-.8)),Math.min(1.1,.2+glow))}
+  }
+ }
+}
+
+// ---------- the rocket ----------
+const rc=v=>v<0?0:v<3.4?1.9-.265*v:v<5?1.6+.625*(v-3.4):v<60?2.6:v<65?2.6-.14*(v-60):v<68.5?1.9-.286*(v-65):v<70?.9-.567*(v-68.5):0;
+const rb=v=>v<0?0:v<3?1.45-.217*v:v<38?1.7:v<42?1.7-.15*(v-38):v<45?1.1-.35*(v-42):0;
+function rocket(cx,yb,s,t,burn,boost,thin,gy){
+ const sep=t-T_SEP,high=alt(t)*1000,blast=burn*(1-sm((high-10)/50)),reachBase=(48+34*sm((t-T_LIFT)/2))*(1+1.6*thin);
+ const wide=sep>0?190:16,c0=Math.max(0,Math.floor((cx-wide*s)/CW)),c1=Math.min(COLS-1,Math.ceil((cx+wide*s)/CW)),
+  r0=Math.max(0,Math.floor((yb-72*s)/CH)),r1=Math.min(ROWS-1,Math.ceil((yb+reachBase*s*1.1)/CH));
+ const engines=[[0,1,burn,1]];if(sep<.25)engines.push([-4.4,.8,boost,.76],[4.4,.8,boost,.76]);
+ for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){
+  const px=(c+.5)*CW,py=(r+.5)*CH,u=(px-cx)/s,v=(yb-py)/s,h=hash(c,r)*997;
+  // flames
+  let best=0,bk=0;
+  if(v<.5&&!(py>gy+3)){const l=Math.max(-v,0);for(const[ux,rf,fb,wf]of engines){const reach=reachBase*rf;if(fb<.05||l>=reach)continue;const f=l/reach,
+    w=1.9*(1+1.8*thin)*(.9+2.1*f**.7)*Math.sqrt(1-f**3)*(1+.16*Math.sin(f*23-t*46))*wf,hh=(1-Math.abs(u-ux)/w)*(1-.55*f)*fb*(.86+.14*Math.sin(t*53+h));if(hh>best)best=hh}}
+  if(blast>.05&&Math.abs(py-gy)<CH*1.6){const hh=(1-Math.abs(u)/(40*blast+6))*(1-Math.abs(py-gy)/(CH*1.6))*blast;if(hh>best)best=hh}
+  if(best>.05){const lv=clip(Math.floor(best*4.4),0,3);put(c,r,fill(.55+.95*best-.35*thin*.5,h+Math.floor(t*20)),mix(mix(FIRE[lv],VACUUM,.75*thin*(1-best)),FIRE[lv],0),Math.min(1.3,.55+.95*best))}
+  // bodies
+  const warm=burn*Math.exp(-Math.max(v,0)/14)*(1-.7*thin);
+  const paint=(ca,vv,isCore)=>{let ink=HULL,ch=null;
+   if(vv<(isCore?5:3))ink=METAL;
+   else if(isCore){const chk=(Math.floor((ca+1)*4)+Math.floor((vv-24)/2.5))%2===0;if((vv>24&&vv<29&&chk)||(vv>48.6&&vv<50))ink=BLK;else if((vv>37&&vv<42)||vv>66)ink=RED;if(Math.abs(vv-39.5)<.9&&Math.abs(ca)<.25){ink=GOLD;ch='*'}}
+   else{if(vv>30&&vv<32)ink=BLK;else if(vv>38)ink=RED}
+   const nz=Math.sqrt(Math.max(0,1-ca*ca));let L=.5+.55*Math.max(0,.7*nz-.45*ca);
+   ink=mix(ink,FIRE[2],clip(.9*warm));L+=.5*warm;const dark=ink===BLK;if(dark)L=.42;
+   const edge=Math.abs(ca)>.82;put(c,r,ch||(edge?'|':fill(L,h+Math.floor(t*4))),ink,Math.min(1.45,clip(.45+.55*L/.9,.45,1)*(edge?1.1:1)))};
+  const r0c=rc(v);if(v>0&&Math.abs(u)<r0c){paint(u/r0c,v,true);continue}
+  if(sep<3.2)for(const side of[-1,1]){let uu=u-side*4.4,vv=v;
+   if(sep>0){uu-=side*(9*sep+14*sep*sep);vv+=30*sep*sep;const a=side*.9*sep**1.5,x=uu,y=vv-22;uu=x*Math.cos(a)+y*Math.sin(a);vv=-x*Math.sin(a)+y*Math.cos(a)+22}
+   const rr=rb(vv);if(vv>0&&Math.abs(uu)<rr){paint(uu/rr,vv,false);break}}
+ }
+}
+function smoke(t,s,cx,gy,burn,near){
+ for(let i=0;i<60;i++){const born=-3+hash(i,1)*8.5,age=t-born;if(age<=0||age>9)continue;
+  const side=hash(i,2)>.5?1:-1,out=((10+38*hash(i,3))*(1-Math.exp(-age/1.6))+1.5*age)*s*side,q4=hash(i,4),
+   rad=(2.5+6*q4*q4)*(1-Math.exp(-age/1.2))*(1-sm((age-7)/2))*s,yy=gy-(.55*rad/s+16*hash(i,5)**2*(1-Math.exp(-age/2.5)))*s,xx=cx+out;
+  const reach=Math.exp(-Math.abs(out)/s/48)*near*burn;if(reach<.1||rad<2)continue;
+  for(let r=Math.floor((yy-rad)/CH);r<=Math.ceil((yy+rad)/CH);r++)for(let c=Math.floor((xx-rad)/CW);c<=Math.ceil((xx+rad)/CW);c++){
+   const dx=(c+.5)*CW-xx,dy=(r+.5)*CH-yy,d=Math.hypot(dx,dy)/rad;if(d>1)continue;
+   const heat=reach*(.16+.84*clip(1-d)**1.2);put(c,r,d>.85?'%':fill(.45+.9*heat,c+r),FIRE[clip(Math.floor(heat*4.2),0,3)],.36+.95*heat)}}
+}
+function tower(s,cx,gy,t,burn){
+ const X=x=>cx+x*s,Y=y=>gy-y*s,half=3.6,tx=-12.5,top=78,k=.55;
+ for(const sx of[-half,half])line(X(tx+sx),Y(0),X(tx+sx),Y(top),STEEL,k);
+ for(let y=0;y<top;y+=6.5){const flip=(y/6.5)%2;line(X(tx-half),Y(y+6.5),X(tx+half),Y(y+6.5),STEEL,k);line(...(flip?[X(tx-half),Y(y),X(tx+half),Y(y+6.5)]:[X(tx+half),Y(y),X(tx-half),Y(y+6.5)]),STEEL,k)}
+ line(X(tx),Y(top),X(tx),Y(top+16),STEEL,k);
+ for(const[x,h]of[[-46,58],[40,58],[34,52]])line(X(x),Y(0),X(x),Y(h),STEEL,k*.8);
+ flare(X(tx)/CW,Y(top+16)/CH,2,RED,.6+.4*Math.sin(t*6))
+}
+
+// ---------- the solar system and the galaxy ----------
+const ORRERY=[["Mercury",20,1,5,1.9,[.78,.74,.68],[.52,.5,.48]],["Venus",24.5,1.5,-4,1.5,[1,.88,.58],[.92,.66,.34]],["Earth",29.5,1.6,0,0,0,0],
+["Mars",34.5,1.25,4,1.6,[1,.42,.22],[.7,.24,.14]],["Jupiter",53,4.8,-1,2.3,[1,.86,.64],[.9,.5,.26]],["Saturn",68,3.9,1,2.7,[1,.88,.6],[.86,.68,.42]],
+["Uranus",81,2.5,-2,3.1,[.62,.94,.96],[.46,.8,.9]],["Neptune",92,2.4,1,3.4,[.3,.48,1],[.16,.28,.86]]];
+const SUN_INK=[[1,.3,.06],[1,.55,.1],[1,.8,.25],[1,.97,.8]];
+const STARS=[...Array(520)].map((_,i)=>[hash(i,9)*COLS,hash(i,10)*ROWS,hash(i,11),hash(i,12)]);
+function ball(cx,cy,R,p,sv,t){
+ const [name,,,,,light,dark]=p;
+ for(let r=Math.floor((cy-R)/CH);r<=Math.ceil((cy+R)/CH);r++)for(let c=Math.floor((cx-R)/CW);c<=Math.ceil((cx+R)/CW);c++){
+  const nx=((c+.5)*CW-cx)/R,ny=(cy-(r+.5)*CH)/R,d=Math.hypot(nx,ny);if(d>1)continue;const z=Math.sqrt(1-d*d),lat=Math.asin(ny),lon=Math.atan2(nx,z)+.5*(t-T_COSMOS);
+  const k={Mercury:0,Venus:4,Mars:0,Jupiter:11,Saturn:9,Uranus:3,Neptune:3}[name],band=k?Math.sin(k*lat+.5*Math.sin(3*lon)):Math.sin(9*lon+2*Math.sin(5*lat)),th=name==="Mars"?.35:.1;
+  let ink=band>th?light:dark;if(name==="Jupiter"&&((Math.atan2(Math.sin(lon-1),Math.cos(lon-1))/.34)**2+((lat+.36)/.13)**2)<1)ink=[.96,.3,.2];
+  const sh=.4+.66*clip(nx*sv[0]+ny*sv[1]+z*sv[2])**.8+(band>th?.12:0);
+  put(c,r,d>.9?'o':fill(sh,c*7+r),ink,Math.min(1.4,clip(.45+.55*sh/.9,.45,1)))}
+}
+function galaxy(gcx,gcy,gs,seen,t){
+ const cr=Math.cos(.52),sr=Math.sin(.52),ty=.5,core=[1,.9,.7],blue=[.5,.7,1],vio=[.74,.52,1],dust=[.88,.46,.24],knot=[1,.46,.76];
+ for(let r=Math.max(0,Math.floor((gcy-gs)/CH)-1);r<=Math.min(ROWS-1,Math.ceil((gcy+gs)/CH)+1);r++)for(let c=Math.max(0,Math.floor((gcx-gs*1.15)/CW));c<=Math.min(COLS-1,Math.ceil((gcx+gs*1.15)/CW));c++){
+  const X=(c+.5)*CW-gcx,Y=(gcy-(r+.5)*CH)/ty,x=X*cr+Y*sr,y=-X*sr+Y*cr,u=Math.hypot(x,y)/gs;if(u>1.15)continue;
+  const th=Math.atan2(y,x)+.012*t,wind=2*(th-Math.log(Math.max(u,.02)/.08)/Math.tan(17*D2R)),
+   arm=(.5+.5*Math.cos(wind))**2.4+.35*(.5+.5*Math.cos(2*wind+1.3))**3,lane=(.5+.5*Math.cos(wind+1))**8*sm((u-.1)/.1)*(1-sm((u-.7)/.25)),
+   fall=Math.exp(-u/.34)*(1-sm((u-.8)/.35)),grain=hash(Math.floor(x/gs*70),Math.floor(y/gs*70)),
+   disc=2.9*fall*(.12+1.15*arm)*(.7+.6*grain)*(1-.72*lane),bulge=1.9*Math.exp(-u/.055)+.45*Math.exp(-u/.16),light=Math.min(disc+bulge,1.7)*seen;
+  if(light<=.12)continue;
+  let ink=mix(core,blue,sm((u-.1)/.3));ink=mix(ink,vio,.75*sm((u-.5)/.45));ink=mix(ink,dust,clip(1.3*lane));
+  ink=ink.map((v,i)=>(v*disc+core[i]*bulge)/Math.max(disc+bulge,1e-9));ink=mix(ink,WHITE,clip(light-1.1,0,.8));
+  let ch=fill(clip(light,0,1.2)*.9+.42,c*5+r+Math.floor(t*3)),k=Math.min(1.4,.36+.9*light);const spot=(grain*17)%1;
+  if(spot<.085*arm&&u>.14&&u<.95&&lane<.3){ch=spot<.05*arm?'*':'+';ink=spot<.05*arm?knot:blue;k=1.15*seen}
+  put(c,r,ch,ink,k)}
+}
+function cosmos(t){
+ const tau=t-T_COSMOS,S0=.0375*H,SEND=W*.46/100,e=sm((tau-1)/7.6);
+ const S=tau<8.6?S0*Math.pow(SEND/S0,e):SEND*Math.exp(-(tau-8.6)*2.6),ty=1-.62*e,ca=Math.cos(.35),sa=Math.sin(.35);
+ const place=(x,y)=>[x*ca-y*sa,(x*sa+y*ca)*ty];
+ const earthAt=(()=>{const w=.012*tau*20/29.5;return[29.5*Math.cos(w),29.5*Math.sin(w)]})();
+ const foc=place(earthAt[0]*(1-e),earthAt[1]*(1-e)),scr=(x,y)=>{const p=place(x,y);return[W/2+(p[0]-foc[0])*S,H/2-(p[1]-foc[1])*S]};
+ const sunP=scr(0,0),sunR=13*S;
+ // galaxy first (behind)
+ const seenG=sm((tau-9.6)/2.5);let gs=0;
+ if(tau>9.4){gs=Math.exp(Math.log(1.5)+(Math.log(.45*H)-Math.log(1.5))*sm((tau-9.4)/6.4));
+  const b=sm((tau-11.5)/3.5),hx=.5*Math.cos(215*D2R),hy=.5*Math.sin(215*D2R),cr=Math.cos(.52),sr=Math.sin(.52),hX=(hx*cr-hy*sr)*gs,hY=(hx*sr+hy*cr)*.5*gs;
+  const gcx=W/2-hX*(1-b),gcy=H/2+hY*(1-b);galaxy(gcx,gcy,gs,seenG,t);
+  if(seenG>.5)flare(Math.floor((gcx+hX)/CW),Math.floor((gcy-hY)/CH),2,GOLD,.9*(.75+.25*Math.sin(t*5)))}
+ if(tau>=1&&tau<10.5){
+  const vis=1-sm((tau-8.6)/1.8);
+  // sun
+  if(sunR>CH*.8){for(let r=Math.floor((sunP[1]-sunR*1.3)/CH);r<=Math.ceil((sunP[1]+sunR*1.3)/CH);r++)for(let c=Math.floor((sunP[0]-sunR*1.3)/CW);c<=Math.ceil((sunP[0]+sunR*1.3)/CW);c++){
+   const nx=((c+.5)*CW-sunP[0])/sunR,ny=(sunP[1]-(r+.5)*CH)/sunR,d=Math.hypot(nx,ny);
+   if(d<1){const face=Math.sqrt(1-d*d),heat=clip(.18+.72*face**.7+.22*(.5+.5*Math.sin(nx*19+t*2.3)*Math.sin(ny*23-t*1.7)),0,.999);put(c,r,fill(.72+.62*heat,c*3+r+Math.floor(t*9)),SUN_INK[Math.floor(heat*4)],Math.min(1.4,.72+.62*heat))}
+   else if(d<1.3){const gl=(1-(d-1)/.3)**2;if(gl>.14)put(c,r,fill(.45+.6*gl,c+r),SUN_INK[clip(Math.floor(gl*2.6),0,2)],.3+.75*gl)}}}
+  else if(sunP[0]>0&&sunP[0]<W)flare(sunP[0]/CW,sunP[1]/CH,Math.floor(5+3*sunR/CH),GOLD,vis);
+  // orbits and belts
+  const seen=sm((tau-1)/1.2)*vis;
+  ORRERY.forEach(([n,far,,,since],k)=>{const gr=sm((tau-since)/.5);for(let a=0;a<TAU;a+=.012){const p=scr(far*Math.cos(a),far*Math.sin(a));put(p[0]/CW,p[1]/CH,'.',STEEL,.38*seen*(.3+.7*gr))}});
+  [[39,44.5,420,2.1],[101,111,600,3.6]].forEach(([lo,hi,cnt,since],bi)=>{const show=sm((tau-since)/.8)*vis;if(show<.05)return;
+   for(let i=0;i<cnt;i++){const far=lo+(hi-lo)*hash(i,bi+20),w=hash(i,bi+30)*TAU+.04*tau*(40/far),p=scr(far*Math.cos(w),far*Math.sin(w)),q=hash(i,bi+40);
+    put(p[0]/CW,p[1]/CH,q>.8?'o':q>.45?'*':'.',[.86,.66,.36],(.45+.55*q)*show)}});
+  // planets, far first
+  const order=ORRERY.map((p,k)=>{const w=.012*tau*20/p[1]+p[3]*D2R,pos=[p[1]*Math.cos(w),p[1]*Math.sin(w)];return{p,k,pos,s:scr(pos[0],pos[1])}}).sort((a,b)=>a.s[1]-b.s[1]);
+  for(const{p,k,pos,s}of order){const gr=sm((tau-p[4])/.5);if(gr<.02||vis<.05)continue;const R=p[2]*S*(.35+.65*gr)*Math.max(vis,.0);if(R<1.2){put(s[0]/CW,s[1]/CH,'*',p[5]||CITY,.9*vis);continue}
+   let dx=sunP[0]-s[0],dy=s[1]-sunP[1],l=Math.hypot(dx,dy)||1;const sv=[dx/l*.9,dy/l*.9,.35],sl=Math.hypot(...sv),svn=sv.map(x=>x/sl);
+   if(p[0]==="Earth")sphere(s[0],s[1],R,1.48,PAD_LON+.5*tau,svn,t,{seen:1});else ball(s[0],s[1],R,p,svn,t);
+   if(p[0]==="Saturn"&&R>4)for(let a=0;a<TAU;a+=.05)put((s[0]+Math.cos(a)*R*1.9)/CW,(s[1]-Math.sin(a)*R*.65)/CH,'-',p[5],.8);
+   if(gr<1&&gr>0)flare(s[0]/CW,s[1]/CH,Math.floor(2+4*Math.sin(Math.PI*gr)),WHITE,Math.sin(Math.PI*gr))}
+ }
+ if(tau>=10.5&&seenG<.5)flare(W/2/CW,H/2/CH,5,GOLD,1);
+}
+
+// ---------- one frame ----------
+function frame(t){
+ CHs.fill(' ');
+ const tau=t-T_COSMOS,[rH,top]=KEY(t,EK),R=rH*H,cy=top*H+R,[Lr,rx,ry]=KEY(t,RK),Lpx=Lr*CH,s=Lpx/70,cx=rx*W,yb=ry*H,gy=top*H;
+ const high=alt(t),thin=sm((high-25)/60),burn=1-sm((t-T_CUTOFF)/.4),boost=1-sm((t-T_SEP+.1)/.2);
+ let hud,starK;
+ if(tau<1){
+  const q=KEY(t,QK)[0],sv=sunView(q,t),lon0=PAD_LON+downr(t);
+  sphere(W/2,cy,R,q,lon0,sv,t,{flat:R>8*H,seen:sm((high-15)/60),glow:[cx,yb,t<5?clip(1.1-sm((t-3.4)/1.6)):0]});
+  // dawn along the horizon
+  if(t<8)for(let r=Math.floor(gy/CH)-9;r<Math.floor(gy/CH);r++)for(let c=0;c<COLS;c++){const k=(1-(gy/CH-r)/9)*(c/COLS)*.9*(1-sm((t-5)/3));if(empty(c,r)&&hash(c,r)<k*.8)put(c,r,'.',DAWN,.35+.5*k)}
+  if(t<9)smoke(t,s,cx,gy,burn,1-sm((high-.25)/.9));
+  if(t<6.5)tower(s,cx,gy,t,burn);
+  if(Lr>=5)rocket(cx,yb,s,t,burn,boost,thin,gy+1e6*(t>T_LIFT?1:0));
+  else if(t<T_COSMOS){const sz=Lpx/CH;
+   if(sz>.8)line(cx,yb,cx+sz*CH*.2,yb-Lpx,HULL,1);
+   flare(cx/CW,yb/CH,Math.floor(2+2*burn),burn>.3?FIRE[3]:WHITE,.55+.45*burn)}
+  if(t>=T_SEP&&t<T_SEP+.5)flare(cx/CW,(yb-Lpx*.3)/CH,Math.floor(3+5*(1-(t-T_SEP)/.5)),WHITE,1-(t-T_SEP)/.5);
+  const fr=t-T_DEPLOY;if(fr>0&&fr<2.5){const pop=clip(1-fr/1.2);flare((cx+fr*40)/CW,(yb-fr*18)/CH,Math.floor(2+5*pop),WHITE,.5+.5*pop,Math.floor(8*pop))}
+  // sun rising over the edge
+  const sx=W/2+sv[0]*W*.62,sy=H/2-sv[1]*H*.62,out=(Math.hypot(sx-W/2,sy-cy)-R)/(.1*H),up=sm(out);
+  if(up>.02&&sx>0&&sx<W&&sy>0&&sy<H&&t>7){flare(sx/CW,sy/CH,Math.floor(3+11*up),mix(GOLD,WHITE,up),.6+.4*up,Math.floor(26*up));put(sx/CW,sy/CH,'@',WHITE,1.4*up)}
+  const stage=t<T_LIFT?"ignición":t<T_SEP?"despegue":t<T_CUTOFF?"segunda etapa":"en órbita";
+  const a=high<1?Math.round(high*1000).toLocaleString()+" m":Math.round(high).toLocaleString()+" km";
+  hud=`${stage}      altitud ${a}      alcance ${Math.round(downr(t)*6371).toLocaleString()} km`;
+  starK=sm((t-5)/4);
+ }else{cosmos(t);starK=1;
+  const d=10**KEY(Math.min(tau,15.8),DK)[0],AU=1.496e8,LY=9.461e12;
+  const away=d<1e7?Math.round(d).toLocaleString()+" km":d<.5*AU?Math.round(d/1e6)+" millones de km":d<.05*LY?(d/AU).toFixed(1)+" UA":d<100*LY?(d/LY).toFixed(1)+" años luz":Math.round(d/LY).toLocaleString()+" años luz";
+  const st=d<3e7?"la Tierra":tau<9.4?"el sistema solar":tau<12?"las estrellas":"la Vía Láctea";hud=`${st}      a ${away} de casa`}
+ // stars where nothing else is
+ if(starK>.02)for(const[x,y,sd,sp]of STARS){const c=Math.floor(x),r=Math.floor(y);if(!empty(c,r))continue;const big=sd*(.5+.5*Math.sin(t*(1+3*sp)+sd*40));
+  put(c,r,big>.72?'*':big>.38?'+':'.',[[1,1,1],[.7,.82,1],[1,.86,.66]][Math.floor(sd*3)%3],(.3+.7*big)*.6*starK)}
+ return hud;
+}
+// ---------- drawing ----------
+g.font='15px Consolas,Menlo,"DejaVu Sans Mono",monospace';g.textBaseline='middle';g.textAlign='center';
+let t=0,paused=false,last=performance.now();
+const hudEl=document.getElementById('hud'),tEl=document.getElementById('t');
+function draw(){
+ const hud=frame(t);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);
+ for(let i=0;i<N;i++){const ch=CHs[i];if(ch===' ')continue;const c=COLs[i];g.fillStyle=`rgb(${clip(c[0]*255,0,255)|0},${clip(c[1]*255,0,255)|0},${clip(c[2]*255,0,255)|0})`;g.fillText(ch,(i%COLS)*CW+CW/2,Math.floor(i/COLS)*CH+CH/2+1)}
+ gg.clearRect(0,0,W/4,H/4);gg.drawImage(cv,0,0,W/4,H/4);g.globalCompositeOperation='lighter';g.globalAlpha=.7;g.imageSmoothingEnabled=true;g.drawImage(glowC,0,0,W,H);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+ hudEl.textContent=hud+"\nEspacio pausa · R reiniciar · clic pausa";tEl.textContent=(Math.floor(t*2)%2?"  ":"● ")+"t "+t.toFixed(2).padStart(5,"0")+"s";
+}
+function loop(now){const dt=Math.min((now-last)/1000,1/15);last=now;if(!paused){t+=dt;if(t>LOOP)t=0}draw();requestAnimationFrame(loop)}
+addEventListener('keydown',e=>{if(e.code==='Space'){paused=!paused;e.preventDefault()}if(e.key==='r'||e.key==='R')t=0});
+cv.addEventListener('click',()=>paused=!paused);
+requestAnimationFrame(loop);
+</script></body></html>
